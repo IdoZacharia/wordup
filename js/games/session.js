@@ -105,32 +105,46 @@ export function runGame(container, ctx, game) {
 
   function showSummary() {
     cur = null;
-    const total = results.length;
-    const right = results.filter((r) => r.correct).length;
-    const acc = total ? Math.round((right / total) * 100) : 0;
-    const learned = results.filter((r) => r.wasNew && r.correct).length;
-    const diff = progress.skill - startSkill;
-    const sign = diff > 0.005 ? '+' : diff < -0.005 ? '\u2212' : '';
-    const missed = results.filter((r) => !r.correct);
     const body = shell(t('roundComplete'), 100);
-    const row = (label, value) => h('div', { class: 'stat-row' }, h('span', null, label), h('strong', null, value));
-    body.append(
-      h('div', { class: 'card summary' },
-        h('div', { class: 'score' }, `${right}/${total}`),
-        h('div', { class: 'muted center' }, t('score')),
-        row(t('accuracy'), `${acc}%`),
-        row(t('newLearned'), String(learned)),
-        row(t('levelChange'), h('span', { dir: 'ltr' }, `${levelLabel(startSkill)} ${round1(startSkill).toFixed(1)} \u2192 ${levelLabel(progress.skill)} ${round1(progress.skill).toFixed(1)} (${sign}${Math.abs(diff).toFixed(2)})`))),
-      missed.length
-        ? h('div', { class: 'card pad' },
-            h('h3', null, t('toReview')),
-            h('ul', { class: 'plain-list' }, missed.map((r) => h('li', null, en(r.word.en), ' \u2014 ', he(r.word.he.join(' / '))))))
-        : null,
-      h('div', { class: 'row wrap' },
-        h('button', { class: 'btn primary big', type: 'button', onclick: () => { startSkill = progress.skill; idx = 0; asked.clear(); results.length = 0; nextQuestion(); } }, t('playAgain')),
-        h('button', { class: 'btn ghost big', type: 'button', onclick: () => ctx.go('/') }, t('home'))));
+    body.append(...summaryNodes({
+      results, startSkill, endSkill: progress.skill,
+      onAgain: () => { startSkill = progress.skill; idx = 0; asked.clear(); results.length = 0; nextQuestion(); },
+      onHome: () => ctx.go('/'),
+    }));
   }
 
   nextQuestion();
   return dispose;
+}
+
+/**
+ * Round summary cards (score, accuracy, level change, words to review, buttons). Shared with Match pairs.
+ * results: [{word, correct, wasNew}]; extraRows: [[label, value], ...] appended to the stats card.
+ */
+export function summaryNodes({ results, startSkill, endSkill, onAgain, onHome, extraRows = [] }) {
+  const total = results.length;
+  const right = results.filter((r) => r.correct).length;
+  const acc = total ? Math.round((right / total) * 100) : 0;
+  const learned = results.filter((r) => r.wasNew && r.correct).length;
+  const diff = endSkill - startSkill;
+  const sign = diff > 0.005 ? '+' : diff < -0.005 ? '−' : '';
+  const missed = results.filter((r) => !r.correct);
+  const row = (label, value) => h('div', { class: 'stat-row' }, h('span', null, label), h('strong', null, value));
+  return [
+    h('div', { class: 'card summary' },
+      h('div', { class: 'score' }, `${right}/${total}`),
+      h('div', { class: 'muted center' }, t('score')),
+      row(t('accuracy'), `${acc}%`),
+      row(t('newLearned'), String(learned)),
+      row(t('levelChange'), h('span', { dir: 'ltr' }, `${levelLabel(startSkill)} ${round1(startSkill).toFixed(1)} → ${levelLabel(endSkill)} ${round1(endSkill).toFixed(1)} (${sign}${Math.abs(diff).toFixed(2)})`)),
+      extraRows.map(([l, v]) => row(l, v))),
+    missed.length
+      ? h('div', { class: 'card pad' },
+          h('h3', null, t('toReview')),
+          h('ul', { class: 'plain-list' }, missed.map((r) => h('li', null, en(r.word.en), ' — ', he(r.word.he.join(' / '))))))
+      : null,
+    h('div', { class: 'row wrap' },
+      h('button', { class: 'btn primary big', type: 'button', onclick: onAgain }, t('playAgain')),
+      h('button', { class: 'btn ghost big', type: 'button', onclick: onHome }, t('home'))),
+  ];
 }

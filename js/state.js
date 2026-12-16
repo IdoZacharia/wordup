@@ -1,13 +1,14 @@
 // Persistent app state (settings + progress + custom words) in localStorage.
 import { browserStorage } from './storage.js';
 import { newProgress, clamp, MAX_BOX } from './engine.js';
+import { validSentence } from './sentences.js';
 
 const KEY = 'wordup.state.v1';
 const storage = browserStorage();
 
 const defaults = () => ({
   v: 1,
-  settings: { lang: 'he', direction: 'mixed', tts: true },
+  settings: { lang: 'he', direction: 'mixed', tts: true, contextMode: 'mixed' },
   progress: newProgress(),
   custom: [],
 });
@@ -40,6 +41,7 @@ export function normalizeState(raw) {
   d.settings.lang = st.lang === 'en' ? 'en' : 'he';
   d.settings.direction = ['en-he', 'he-en', 'mixed'].includes(st.direction) ? st.direction : 'mixed';
   d.settings.tts = st.tts !== false;
+  d.settings.contextMode = ['choice', 'type', 'mixed'].includes(st.contextMode) ? st.contextMode : 'mixed';
   const p = s.progress && typeof s.progress === 'object' ? s.progress : {};
   if (typeof p.skill === 'number' && p.skill >= 1 && p.skill <= 6) d.progress.skill = p.skill;
   d.progress.placed = !!p.placed;
@@ -60,10 +62,14 @@ export function normalizeState(raw) {
         let id = typeof w.id === 'string' && w.id ? w.id : 'c:imp' + i + Date.now().toString(36);
         if (ids.has(id)) id += '-' + i; // duplicate ids would make edit/delete hit the wrong word
         ids.add(id);
-        return {
+        const word = {
           id, en: w.en.trim(), he: strList(w.he), level: Math.min(6, Math.max(1, w.level | 0 || 3)),
           related: strList(w.related), custom: true,
         };
+        // optional example sentence (only kept if it contains the word as a whole word)
+        const sentence = validSentence(w.sentence, word.en);
+        if (sentence) word.sentence = sentence;
+        return word;
       });
   }
   return d;

@@ -14,7 +14,7 @@ then open <http://localhost:8080>. (Or `node` / `npx serve` / any other server; 
 
 Service worker / install-to-home-screen need `https://` or `http://localhost`. To try it on a phone, publish the folder to any static host (GitHub Pages, Netlify, ...). Paths are all relative, so sub-folders work.
 
-**Tests:** `node tests/run.mjs` (Node 22, no dependencies) - covers answer checking, the level/Leitner engine, word parsing, storage, and that `sw.js` lists every file.
+**Tests:** `node tests/run.mjs` (Node 22, no dependencies) - covers answer checking, the level/Leitner engine, word parsing, storage, sentence blanking + sentence data validity, match-board building, and that `sw.js` lists every file.
 
 ## Features
 
@@ -22,7 +22,9 @@ Service worker / install-to-home-screen need `https://` or `http://localhost`. T
 - Placement test (12 adaptive words) -> skill estimate 1-6 (A1..C2), updated after every answer (Elo-like; hints and typos reduce the gain).
 - Spaced repetition: Leitner boxes 1-5 (intervals 0/1/3/7/14/30 days; wrong answer -> box 1), mixed with new words around your level.
 - Hints: related words (tier 1) and first letter + letter count (tier 2). Highlighted for words above your level, available always, and they reduce the credit.
-- Games: Translate, Listen & Type (speechSynthesis), Hangman. Rounds of 10 with a summary.
+- Games: Translate, Listen & Type (speechSynthesis), Hangman, Match pairs, Word in context. Rounds of 10 questions with a summary.
+  - **Match pairs** (`js/games/match.js`): 2 boards per round, 6 English + 6 Hebrew tiles each; tap a word then its translation. Wrong pairs shake and cost points, a timer counts up (speed bonus). A word matched with no mistake counts as correct for the engine, a word involved in a wrong pairing counts as wrong.
+  - **Word in context** (`js/games/context.js`): fill-in-the-blank on an example sentence; pick from 4 same-level words or type it (Settings > mode: choices / typing / mixed). Sentences live in `js/data/sentences.js`; words without a sentence are skipped. Custom words can have an optional example sentence (must contain the word exactly).
 - My words: add/edit/delete custom words, bulk import (pipe format), JSON backup export/import.
 - Progress screen (words per box, accuracy, difficult words) and Settings.
 
@@ -36,11 +38,13 @@ js/app.js              bootstrap + hash router + shared ctx
 js/engine.js           levels, Leitner, word selection, placement (pure, tested)
 js/check.js            answer normalisation / checking (pure, tested)
 js/words.js            word model + pipe-format parser
+js/sentences.js        sentence helpers: find / blank / highlight the target word (pure, tested)
 js/state.js, storage.js   persistence (storage backend injectable)
 js/i18n.js, ui.js, tts.js
 js/screens/*.js        home, mywords, progress, settings, placement, backup
 js/games/*.js          index.js (registry), session.js (round runner), hint.js, common.js + the games
 js/data/words.js       built-in word list (RAW_WORDS)
+js/data/sentences.js   example sentences: english word -> 1-2 sentences (SENTENCES)
 tests/run.mjs
 ```
 
@@ -52,7 +56,11 @@ Built-in list: add lines to `js/data/words.js`:
 english|hebrew1/hebrew2|level 1-6|related,english,words
 ```
 
-Levels: 1=A1, 2=A2, 3=B1, 4=B2, 5=C1, 6=C2. Built-in word ids are derived from the English text (`b:<english>`), so reordering lines does not break progress; renaming a word resets its stats. Users can also paste the same format in *My words > Bulk import* (level may be empty = auto).
+Levels: 1=A1, 2=A2, 3=B1, 4=B2, 5=C1, 6=C2. Built-in word ids are derived from the English text (`b:<english>`), so reordering lines does not break progress; renaming a word resets its stats. Users can also paste the same format in *My words > Bulk import* (level may be empty = auto; an optional 5th field is an example sentence).
+
+### Example sentences (Word in context)
+
+Add to `js/data/sentences.js`: `word: ['A natural sentence that uses the word exactly as written.']` (key = lower-case English as in `words.js`, 1-2 sentences). The sentence **must contain the word in exactly that form as a whole word** (so `abandon`, not `abandoned`) because the game blanks it out; `node tests/run.mjs` verifies this for every entry.
 
 ## Adding a game
 
@@ -76,7 +84,8 @@ Levels: 1=A1, 2=A2, 3=B1, 4=B2, 5=C1, 6=C2. Built-in word ids are derived from t
    };
    ```
 2. Import it and add it to `GAMES` in `js/games/index.js`. The home screen card, routing (`#/game/<id>`) and round summary come for free.
-3. Add any UI strings to **both** languages in `js/i18n.js` (the tests check key parity).
+3. Games that are not one-word-per-question (like Match pairs) can use `summaryNodes()` from `session.js` for the end-of-round summary and `ctx.record()` for stats.
+4. Add any UI strings to **both** languages in `js/i18n.js` (the tests check key parity).
 
 `ctx` gives you `state` (settings, progress, custom words), `words`, `record()`, `tts`, `go(path)`.
 

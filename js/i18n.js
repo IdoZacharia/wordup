@@ -54,6 +54,21 @@ const en = {
   // progress
   totalAnswers: 'Total answers', wordsByBox: 'Words by box', boxNew: 'New', boxN: 'Box {n}',
   difficultWords: 'Difficult words', noDifficult: 'No mistakes yet - great!', wrongCount: '{n} wrong',
+  // match pairs
+  gameMatch: 'Match pairs', matchHelp: 'Tap an English word, then its Hebrew meaning.',
+  boardN: 'Board {n} of {m}', timeLabel: 'Time', pointsLabel: 'Points', nextBoard: 'Next board',
+  boardCleared: 'Board cleared!', boardStats: 'Mistakes: {mistakes}, points: {points} (speed bonus {bonus})',
+  totalPoints: 'Total points', totalTime: 'Total time', matchMistakes: 'Mistakes',
+  englishWords: 'English words', hebrewWords: 'Hebrew words', tileSelected: 'selected',
+  // word in context
+  gameContext: 'Word in context', contextPick: 'Choose the word that fits the sentence', contextType: 'Type the word that fits the sentence',
+  contextMode: 'Word in context mode', modeChoice: 'Choices', modeType: 'Typing',
+  contextModeHint: 'Fill-in-the-blank: pick from 4 words, type the word, or a mix.',
+  fullSentence: 'Full sentence:', noSentenceWords: 'No words with example sentences are available.',
+  exampleSentence: 'Example sentence (optional, used in Word in context)',
+  sentenceMustContain: 'The example sentence must contain the word "{word}" exactly.',
+  bulkHelp2: 'Optionally add a 5th field with an example sentence that contains the word.',
+  bulkSentenceIgnored: '(example sentences ignored: {n} - a sentence must contain the word exactly)',
 };
 
 const he = {
@@ -99,7 +114,20 @@ const he = {
   bulkHelp: 'מילה בכל שורה: english|hebrew1/hebrew2|רמה 1-6 (או ריק לאוטומטי)|related1,related2',
   bulkResult: 'נוספו {added}, דולגו {skipped}',
   totalAnswers: 'סך התשובות', wordsByBox: 'מילים לפי קופסה', boxNew: 'חדשות', boxN: 'קופסה {n}',
-  difficultWords: 'מילים קשות', noDifficult: 'עדיין אין טעויות - מצוין!', wrongCount: '{n} טעויות',
+  difficultWords: 'מילים קשות', noDifficult: 'עדיין אין טעויות - מצוין!', wrongCount: 'טעויות: {n}',
+  gameMatch: 'התאמת זוגות', matchHelp: 'הקישו על מילה באנגלית ואז על המשמעות שלה בעברית.',
+  boardN: 'לוח {n} מתוך {m}', timeLabel: 'זמן', pointsLabel: 'נקודות', nextBoard: 'ללוח הבא',
+  boardCleared: 'הלוח נפתר!', boardStats: 'טעויות: {mistakes}, נקודות: {points} (בונוס מהירות {bonus})',
+  totalPoints: 'סך הנקודות', totalTime: 'זמן כולל', matchMistakes: 'טעויות',
+  englishWords: 'מילים באנגלית', hebrewWords: 'מילים בעברית', tileSelected: 'נבחר',
+  gameContext: 'מילה בהקשר', contextPick: 'בחרו את המילה שמתאימה למשפט', contextType: 'כתבו את המילה שמתאימה למשפט',
+  contextMode: 'מצב מילה בהקשר', modeChoice: 'בחירה', modeType: 'הקלדה',
+  contextModeHint: 'השלמת משפט: בחירה מתוך 4 מילים, הקלדה, או שילוב.',
+  fullSentence: 'המשפט המלא:', noSentenceWords: 'אין מילים עם משפטי דוגמה.',
+  exampleSentence: 'משפט לדוגמה (לא חובה, משמש במשחק מילה בהקשר)',
+  sentenceMustContain: 'משפט הדוגמה חייב להכיל בדיוק את המילה "{word}".',
+  bulkHelp2: 'אפשר להוסיף שדה חמישי עם משפט דוגמה שמכיל את המילה.',
+  bulkSentenceIgnored: '(משפטי דוגמה שלא נשמרו: {n} - המשפט חייב להכיל בדיוק את המילה)',
 };
 
 const DICT = { en, he };

@@ -4,7 +4,9 @@
 import translate from './translate.js';
 import listen from './listen.js';
 import hangman from './hangman.js';
+import match from './match.js';
+import context from './context.js';
 
-export const GAMES = [translate, listen, hangman];
+export const GAMES = [translate, listen, hangman, match, context];
 
 export const getGame = (id) => GAMES.find((g) => g.id === id) || null;

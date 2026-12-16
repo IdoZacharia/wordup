@@ -9,6 +9,10 @@ import * as E from '../js/engine.js';
 import { parseLine, parseLines, builtInWords, formatLine } from '../js/words.js';
 import { createStorage } from '../js/storage.js';
 import { normalizeState } from '../js/state.js';
+import { containsWord, blankSentence, splitSentence, sentencesFor, validSentence, BLANK } from '../js/sentences.js';
+import { SENTENCES } from '../js/data/sentences.js';
+import { buildBoard, boardPoints, shuffled } from '../js/games/match.js';
+import { pickDistractors, wordShape } from '../js/games/context.js';
 
 let passed = 0, failed = 0;
 function test(name, fn) {
@@ -96,6 +100,22 @@ test('related-word hints never give the answer away', () => {
 for (const w of builtInWords()) {
   for (const r of safeRelated(w, [w.en])) if (normalize(r) === normalize(w.en)) throw new Error('hint leaks answer: ' + w.en);
 }
+
+test('built-in word list: 1500+ words, well-formed, no duplicates, clean related words', () => {
+  const ws = builtInWords();
+  assert.ok(ws.length >= 1500, 'only ' + ws.length);
+  const seen = new Set();
+  for (const w of ws) {
+    const k = w.en.toLowerCase();
+    assert.ok(!seen.has(k), 'duplicate: ' + w.en); seen.add(k);
+    assert.ok(w.level >= 1 && w.level <= 6, 'level: ' + w.en);
+    for (const x of w.he) assert.ok(/^[א-ת][א-ת '"()-]*$/.test(x), 'odd Hebrew in ' + w.en + ': ' + x);
+    assert.ok(w.related.length >= 2, 'related: ' + w.en);
+    for (const r of w.related) assert.ok(/^[A-Za-z']+$/.test(r), 'related must be one plain word: ' + w.en + ' / ' + r);
+  }
+  for (const [uk, us] of [['neighbour', 'neighbor'], ['colour', 'color'], ['centre', 'center'], ['favour', 'favor']])
+    assert.ok(!(seen.has(uk) && seen.has(us)), 'British + American duplicate: ' + uk);
+});
 
 console.log('engine.js');
 test('levelLabel', () => {
@@ -272,6 +292,148 @@ test('normalizeState sanitizes junk stats / streak / custom words from an import
   const p = d.progress; E.applyAnswer(p, { id: 'a', level: 3 }, { correct: true });
   assert.ok(Number.isFinite(p.stats.a.due) && Number.isFinite(p.skill));
   assert.equal(E.summarize([{ id: 'c' }], p.stats, 0).byBox.length, 6);
+});
+
+console.log('sentences + new games');
+test('containsWord: whole word only, case-insensitive', () => {
+  assert.ok(containsWord('They decided to abandon the plan.', 'abandon'));
+  assert.ok(containsWord('Abandon ship!', 'abandon'));
+  assert.ok(!containsWord('They abandoned the plan.', 'abandon'));
+  assert.ok(!containsWord('The cat sat.', 'at'));
+  assert.ok(!containsWord('anything', ''));
+  assert.ok(containsWord('He said it\'s fine, so agree.', 'agree'));
+});
+test('blankSentence replaces the exact word (all occurrences) and keeps the rest', () => {
+  assert.equal(blankSentence('They decided to abandon the plan.', 'abandon'), `They decided to ${BLANK} the plan.`);
+  assert.equal(blankSentence('Abandon it, do not abandon me.', 'abandon'), `${BLANK} it, do not ${BLANK} me.`);
+  assert.equal(blankSentence('They abandoned it.', 'abandon'), 'They abandoned it.');
+  assert.equal(blankSentence('Fish (raw) is fine.', 'fish (raw)'), `${BLANK} is fine.`);
+  assert.deepEqual(splitSentence('Do not abandon me', 'abandon'), [{ text: 'Do not ', hit: false }, { text: 'abandon', hit: true }, { text: ' me', hit: false }]);
+});
+test('sentencesFor: built-in data, custom sentence, invalid sentence ignored', () => {
+  assert.ok(sentencesFor({ en: 'abandon' }).length >= 1);
+  assert.equal(sentencesFor({ en: 'zzzunknown' }).length, 0);
+  assert.deepEqual(sentencesFor({ en: 'foo', custom: true, sentence: 'I like foo a lot.' }), ['I like foo a lot.']);
+  assert.deepEqual(sentencesFor({ en: 'foo', custom: true, sentence: 'I like food.' }), []);
+});
+test('sentencesFor: object-prototype names are not sentence keys', () => {
+  for (const en of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) assert.deepEqual(sentencesFor({ en, he: ['x'] }), []);
+});
+test('validSentence: trimmed, must contain the word, length limit', () => {
+  assert.equal(validSentence('  I like foo.  ', 'foo'), 'I like foo.');
+  assert.equal(validSentence('I like food.', 'foo'), null);
+  assert.equal(validSentence('', 'foo'), null);
+  assert.equal(validSentence(42, 'foo'), null);
+  assert.equal(validSentence('foo ' + 'x'.repeat(400), 'foo'), null);
+  // a long stored sentence is dropped, not cut (cutting could remove the word)
+  assert.equal('sentence' in normalizeState({ custom: [{ id: 'c:1', en: 'foo', he: ['א'], sentence: 'x'.repeat(320) + ' foo.' }] }).custom[0], false);
+});
+test('sentence data: 300+ words, each sentence has its word as a whole word, 1-2 per word', () => {
+  const keys = Object.keys(SENTENCES);
+  assert.ok(keys.length >= 300, 'only ' + keys.length);
+  const known = new Set(builtInWords().map((w) => w.en.toLowerCase()));
+  let covered = 0;
+  for (const k of keys) {
+    assert.equal(k, k.toLowerCase());
+    const list = SENTENCES[k];
+    assert.ok(Array.isArray(list) && list.length >= 1 && list.length <= 2, 'count: ' + k);
+    for (const sn of list) {
+      assert.ok(containsWord(sn, k), `"${sn}" must contain "${k}"`);
+      assert.ok(blankSentence(sn, k).includes(BLANK), 'blank: ' + k);
+      assert.ok(!blankSentence(sn, k).toLowerCase().match(new RegExp('\\b' + k + '\\b')), 'leaks: ' + k);
+      assert.ok(sn.length >= 20 && sn.length <= 140 && /[.!?]$/.test(sn), 'shape: ' + sn);
+    }
+    if (known.has(k)) covered += 1;
+  }
+  assert.ok(covered >= 300, 'built-in words with a sentence: ' + covered);
+});
+test('normalizeState keeps a valid custom sentence, drops one without the word, validates contextMode', () => {
+  const d = normalizeState({ settings: { contextMode: 'type' }, custom: [
+    { id: 'c:1', en: 'foo', he: ['א'], level: 3, sentence: ' I like foo. ' },
+    { id: 'c:2', en: 'bar', he: ['ב'], level: 3, sentence: 'Nothing here.' }] });
+  assert.equal(d.settings.contextMode, 'type');
+  assert.equal(d.custom[0].sentence, 'I like foo.');
+  assert.equal('sentence' in d.custom[1], false);
+  assert.equal(normalizeState({ settings: { contextMode: 'zzz' } }).settings.contextMode, 'mixed');
+  assert.equal(normalizeState(null).settings.contextMode, 'mixed');
+});
+test('parseLine: optional 5th field is the example sentence', () => {
+  assert.equal(parseLine('foo|פו|3|a,b|I like foo.').sentence, 'I like foo.');
+  assert.equal('sentence' in parseLine('foo|פו|3|a,b'), false);
+  assert.equal(parseLine(formatLine({ en: 'foo', he: ['פו'], level: 3, related: [], sentence: 'I like foo.' })).sentence, 'I like foo.');
+});
+test('pickDistractors: 3 distinct wrong options near the level, no synonyms / answer', () => {
+  const words = builtInWords();
+  const w = words.find((x) => x.en === 'abandon');
+  const d = pickDistractors(w, words, SENTENCES.abandon[0], seeded(3));
+  assert.equal(d.length, 3);
+  assert.equal(new Set(d.map((x) => x.en)).size, 3);
+  assert.ok(d.every((x) => x.id !== w.id && Math.abs(x.level - w.level) <= 1));
+  const syn = [{ id: 'a', en: 'big', he: ['גדול'], level: 1 }, { id: 'b', en: 'large', he: ['גדול'], level: 1 }, { id: 'c', en: 'tiny', he: ['זעיר'], level: 1 }];
+  assert.deepEqual(pickDistractors(syn[0], syn, '', seeded(1)).map((x) => x.en), ['tiny']);
+});
+test('buildBoard: 6 distinct words, no duplicate first-Hebrew or English, respects exclude', () => {
+  const words = builtInWords().concat([
+    { id: 'c:x', en: 'Dog', he: ['כלב'], level: 1, related: [], custom: true },   // duplicates built-in dog (EN + first HE)
+    { id: 'c:y', en: 'hound', he: ['כלב', 'חיה'], level: 1, related: [], custom: true }]);
+  const p = E.newProgress();
+  for (let seed = 1; seed <= 25; seed++) {
+    const b = buildBoard(words, p, { rng: seeded(seed) });
+    assert.equal(b.length, 6);
+    assert.equal(new Set(b.map((x) => x.id)).size, 6);
+    assert.equal(new Set(b.map((x) => x.he[0])).size, 6);
+    assert.equal(new Set(b.map((x) => x.en.toLowerCase())).size, 6);
+  }
+  const first = buildBoard(words, p, { rng: seeded(5) });
+  const second = buildBoard(words, p, { rng: seeded(5), exclude: new Set(first.map((x) => x.id)) });
+  assert.ok(second.every((x) => !first.some((y) => y.id === x.id)));
+  assert.equal(buildBoard(words.slice(0, 3), p).length, 3);
+});
+test('buildBoard: no tile can also be a correct translation of another word on the board', () => {
+  const words = [
+    { id: '1', en: 'big', he: ['גדול'], level: 1 }, { id: '2', en: 'large', he: ['רחב', 'גדול'], level: 1 },
+    { id: '3', en: 'wide', he: ['רחב'], level: 1 }, { id: '4', en: 'cat', he: ['חתול'], level: 1 }, { id: '5', en: 'dog', he: ['כלב'], level: 1 }];
+  for (let seed = 1; seed <= 20; seed++) {
+    const b = buildBoard(words, E.newProgress(), { rng: seeded(seed) });
+    for (const x of b) for (const y of b) if (x !== y) assert.ok(!y.he.map(normalize).includes(normalize(x.he[0])), x.en + ' / ' + y.en);
+    assert.ok(b.length >= 3);
+  }
+});
+test('pickDistractors: phrasal verbs get phrasal options, verbs get verbs', () => {
+  const words = builtInWords();
+  assert.deepEqual(wordShape({ en: 'give up', he: ['לוותר'] }), { multi: true, verb: true, adv: false });
+  assert.deepEqual(wordShape({ en: 'rarely', he: ['לעיתים נדירות'] }), { multi: false, verb: false, adv: true });
+  const gu = words.find((x) => x.en === 'give up');
+  for (let s = 1; s <= 10; s++) assert.ok(pickDistractors(gu, words, '', seeded(s)).every((x) => /\s/.test(x.en)));
+  const ab = words.find((x) => x.en === 'abandon');
+  for (let s = 1; s <= 10; s++) assert.ok(pickDistractors(ab, words, SENTENCES.abandon[0], seeded(s)).every((x) => wordShape(x).verb && !/\s/.test(x.en)));
+  // "an ____": options start with a vowel sound too, so the article does not give the answer away
+  const ex = words.find((x) => x.en === 'exhibition');
+  for (let s = 1; s <= 10; s++) assert.ok(pickDistractors(ex, words, 'We visited an exhibition of modern art.', seeded(s)).every((x) => /^[aeiou]/i.test(x.en)));
+  assert.deepEqual(wordShape({ en: 'attempt', he: ['ניסיון', 'לנסות'] }).verb, false); // main translation decides
+});
+test('buildBoard: prefers due words and words near the level', () => {
+  const words = builtInWords();
+  const p = E.newProgress(); p.skill = 5;
+  const due = words.filter((w) => w.level === 5).slice(0, 4);
+  for (const w of due) p.stats[w.id] = { box: 1, due: -5, correct: 1, wrong: 0, seen: 1, last: 0 };
+  let hits = 0, nearTotal = 0, n = 0;
+  for (let seed = 1; seed <= 30; seed++) {
+    const b = buildBoard(words, p, { rng: seeded(seed), today: 0 });
+    hits += b.filter((w) => due.includes(w)).length;
+    nearTotal += b.filter((w) => Math.abs(w.level - 5) <= 1).length; n += b.length;
+  }
+  assert.ok(hits > 30 * 1.5, 'due words included: ' + hits);
+  assert.ok(nearTotal / n > 0.6, 'near level share ' + nearTotal / n);
+});
+test('boardPoints: pairs, mistakes and speed bonus', () => {
+  assert.deepEqual(boardPoints({ pairs: 6, mistakes: 0, seconds: 10 }), { base: 60, bonus: 30, total: 90 });
+  assert.equal(boardPoints({ pairs: 6, mistakes: 2, seconds: 45 }).total, 50);
+  assert.equal(boardPoints({ pairs: 6, mistakes: 20, seconds: 99 }).total, 0);
+  assert.ok(boardPoints({ pairs: 6, mistakes: 0, seconds: 20 }).bonus > boardPoints({ pairs: 6, mistakes: 0, seconds: 30 }).bonus);
+});
+test('shuffled keeps all items', () => {
+  assert.deepEqual([...shuffled([1, 2, 3, 4, 5], seeded(2))].sort(), [1, 2, 3, 4, 5]);
 });
 
 console.log('project');

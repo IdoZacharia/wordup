@@ -31,6 +31,9 @@ export function settingsScreen(container, ctx) {
         field(t('directionMode'), segmented([['en-he', 'EN \u2192 HE'], ['he-en', 'HE \u2192 EN'], ['mixed', t('mixed')]], s.direction, (v) => {
           s.direction = v; saveState(); rerender();
         })),
+        field(t('contextMode'), segmented([['choice', t('modeChoice')], ['type', t('modeType')], ['mixed', t('mixed')]], s.contextMode, (v) => {
+          s.contextMode = v; saveState(); rerender();
+        }), t('contextModeHint')),
         field(t('tts'), segmented([[true, t('on')], [false, t('off')]], s.tts, (v) => {
           s.tts = v; saveState(); rerender();
         }), t('ttsHint'))),

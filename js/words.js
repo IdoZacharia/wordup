@@ -1,4 +1,4 @@
-// Word model + parsing of the pipe format:  english|hebrew1/hebrew2|level 1-6 (or auto/empty)|related1,related2
+// Word model + parsing of the pipe format:  english|hebrew1/hebrew2|level 1-6 (or auto/empty)|related1,related2|example sentence (optional)
 // Pure module (no DOM / storage).
 import { RAW_WORDS } from './data/words.js';
 import { clamp } from './engine.js';
@@ -17,7 +17,8 @@ export function parseLine(line) {
   const lv = parseInt(parts[2], 10);
   const level = Number.isFinite(lv) ? clamp(lv, 1, 6) : null;
   const related = (parts[3] || '').split(',').map((s) => s.trim()).filter(Boolean);
-  return { en, he, level, related };
+  const sentence = parts.slice(4).join('|').trim();
+  return sentence ? { en, he, level, related, sentence } : { en, he, level, related };
 }
 
 /** Parse many lines. Returns { words:[{en,he,level|null,related}], bad:[lineNumbers] } */
@@ -35,7 +36,9 @@ export function parseLines(text) {
 
 /** Serialize a word back to the pipe format. */
 export function formatLine(w) {
-  return [w.en, w.he.join('/'), w.level ?? 'auto', (w.related || []).join(',')].join('|');
+  const parts = [w.en, w.he.join('/'), w.level ?? 'auto', (w.related || []).join(',')];
+  if (w.sentence) parts.push(w.sentence);
+  return parts.join('|');
 }
 
 let builtInCache = null;
