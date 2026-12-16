@@ -68,14 +68,14 @@ export function updateSkill(skill, level, correct, credit = 1) {
 // ---------------------------------------------------------------- Leitner boxes
 
 /** Returns an updated copy of the stat after an answer. */
-export function updateStat(stat, correct, { hintTier = 0 } = {}, today = dayIndex(), now = Date.now()) {
+export function updateStat(stat, correct, { hintTier = 0, holdBox = false } = {}, today = dayIndex(), now = Date.now()) {
   const s = { ...(stat || newStat(today)) };
   s.seen += 1;
   s.last = now;
   if (correct) {
     s.correct += 1;
-    // Heavy hint use: counts as seen but the box does not advance (min box 1).
-    s.box = hintTier >= 1 ? Math.max(1, s.box) : Math.min(MAX_BOX, s.box + 1);
+    // Hint use (or holdBox): counts as correct but the box does not advance (min box 1).
+    s.box = hintTier >= 1 || holdBox ? Math.max(1, s.box) : Math.min(MAX_BOX, s.box + 1);
     s.due = today + INTERVALS[s.box];
   } else {
     s.wrong += 1;
@@ -102,7 +102,8 @@ export function currentStreak(streak, today = dayIndex()) {
 
 /**
  * Apply one answer to progress (mutates it).
- * outcome = { correct, almost?, hintTier?, typedLang?, credit?, skillUpdate? (default true) }
+ * outcome = { correct, almost?, hintTier?, typedLang?, credit?, holdBox? (correct, but the Leitner box does not advance),
+ *             skillUpdate? (default true) }
  */
 export function applyAnswer(progress, word, outcome, now = Date.now()) {
   const today = dayIndex(new Date(now));
@@ -110,7 +111,7 @@ export function applyAnswer(progress, word, outcome, now = Date.now()) {
   const wasNew = !prev || prev.box < 1;
   const skillBefore = progress.skill;
   const hintTier = outcome.hintTier || 0;
-  progress.stats[word.id] = updateStat(prev, outcome.correct, { hintTier }, today, now);
+  progress.stats[word.id] = updateStat(prev, outcome.correct, { hintTier, holdBox: !!outcome.holdBox }, today, now);
   if (outcome.skillUpdate !== false) {
     progress.skill = updateSkill(skillBefore, word.level, outcome.correct, creditFor(outcome));
   }
@@ -118,6 +119,44 @@ export function applyAnswer(progress, word, outcome, now = Date.now()) {
   progress.totals.answered += 1;
   if (outcome.correct) progress.totals.correct += 1;
   return { skillBefore, skillAfter: progress.skill, delta: progress.skill - skillBefore, wasNew, stat: progress.stats[word.id] };
+}
+
+/** Credit multiplier when the user says "my word fits too" for a wrong answer (like an 'almost' answer). */
+export const FITS_CREDIT = 0.6;
+/** Cap for "my word fits too" after a wrong multiple-choice pick (trivial to claim: pick anything, tap the button). */
+export const FITS_CHOICE_CREDIT = 0.3;
+
+/**
+ * Outcome of re-scoring a wrong answer as correct ("my word fits too"). Pure.
+ * choice: the answer was a multiple-choice pick -> credit capped at FITS_CHOICE_CREDIT and the Leitner box does not advance.
+ */
+export function fitsOutcome(outcome, { choice = false } = {}) {
+  const credit = (outcome.credit ?? 1) * FITS_CREDIT;
+  const out = { ...outcome, correct: true, almost: false, credit };
+  if (choice) { out.credit = Math.min(credit, FITS_CHOICE_CREDIT); out.holdBox = true; }
+  return out;
+}
+
+/** Copy of everything applyAnswer touches for this word, so the answer can be undone with restoreProgress. */
+export function snapshotProgress(progress, wordId) {
+  return {
+    stat: progress.stats[wordId] ? { ...progress.stats[wordId] } : undefined,
+    skill: progress.skill, streak: { ...progress.streak }, totals: { ...progress.totals },
+  };
+}
+
+/** Undo an applyAnswer (mutates progress). */
+export function restoreProgress(progress, wordId, snap) {
+  if (snap.stat) progress.stats[wordId] = { ...snap.stat }; else delete progress.stats[wordId];
+  progress.skill = snap.skill;
+  progress.streak = { ...snap.streak };
+  progress.totals = { ...snap.totals };
+}
+
+/** Replace an already-recorded answer by another outcome without double counting (mutates progress). */
+export function reviseAnswer(progress, word, snap, outcome, now = Date.now()) {
+  restoreProgress(progress, word.id, snap);
+  return applyAnswer(progress, word, outcome, now);
 }
 
 // ---------------------------------------------------------------- word selection

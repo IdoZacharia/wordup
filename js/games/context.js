@@ -3,12 +3,13 @@
 import { h, en, he } from '../ui.js';
 import { t } from '../i18n.js';
 import { checkAnswer, normalize, vocabularySet } from '../check.js';
-import { sentencesFor, blankSentence, splitSentence, containsWord, wordRegex } from '../sentences.js';
+import { sentenceItemsFor, blankSentence, splitSentence, containsWord, wordRegex, knownWordSet, wordKey } from '../sentences.js';
+import { fitsOutcome } from '../engine.js';
 import { runGame } from './session.js';
 import { createHint, givesAway } from './hint.js';
 import { speakerButton, feedbackBox, answerInput } from './common.js';
 
-const hasSentence = (w) => sentencesFor(w).length > 0;
+const hasSentence = (w) => sentenceItemsFor(w).length > 0;
 
 function shuffle(arr, rng = Math.random) {
   const a = [...arr];
@@ -39,11 +40,11 @@ function shapeDistance(a, b) {
 /**
  * Wrong options for the multiple-choice mode: words of the same (or the nearest) level and a similar shape
  * (verb / phrasal verb / adverb) that are not the answer, not a synonym (shared Hebrew translation), not a
- * near-copy of it, and not already in the sentence.
+ * near-copy of it, and not already in the sentence. `alts` = other words that also fit this sentence: never offered.
  */
-export function pickDistractors(word, words, sentence = '', rng = Math.random, n = 3) {
+export function pickDistractors(word, words, sentence = '', rng = Math.random, n = 3, alts = []) {
   const myHe = new Set(word.he.map(normalize));
-  const seen = new Set([word.en.trim().toLowerCase()]);
+  const seen = new Set([word.en.trim().toLowerCase(), ...alts.map(wordKey)]);
   const pool = [];
   for (const x of words) {
     const key = x.en.trim().toLowerCase();
@@ -65,11 +66,12 @@ export function pickDistractors(word, words, sentence = '', rng = Math.random, n
 
 function start(container, ctx) {
   const vocab = vocabularySet(ctx.words, 'en');
+  const known = knownWordSet(ctx.words);
 
   const play = (view) => {
     const w = view.word;
-    const list = sentencesFor(w);
-    const sentence = list[Math.floor(Math.random() * list.length)];
+    const list = sentenceItemsFor(w);
+    const { s: sentence, alt: alts, near } = list[Math.floor(Math.random() * list.length)];
     const blanked = blankSentence(sentence, w.en);
     let mode = ctx.state.settings.contextMode || 'mixed';
     if (mode === 'mixed') mode = Math.random() < 0.5 ? 'choice' : 'type';
@@ -81,22 +83,60 @@ function start(container, ctx) {
       h('div', { class: 'sentence', dir: 'ltr', lang: 'en' }, blanked));
     let done = false;
 
-    function feedback(kind, res, typed) {
+    let fbEl = null;
+    let nextBtn = null;
+    let lastOutcome = null;
+
+    /** kind: ok | almost | bad | fits. fitsWord: the wrong (but real) word the user gave -> offer "my word fits too". */
+    function feedback(kind, res, typed, fitsWord = null) {
+      const given = h('div', null, t(mode === 'choice' ? 'yourChoice' : 'yourAnswer') + ' ', en(typed));
       const full = h('div', { class: 'answer-line sentence-full', dir: 'ltr', lang: 'en' },
         splitSentence(sentence, w.en).map((p) => (p.hit ? h('strong', { class: 'hit' }, p.text) : p.text)));
       const meaning = h('div', { class: 'answer-line' }, t('meaning') + ' ', he(w.he.join(' / ')));
       let fb;
-      if (kind === 'ok') fb = feedbackBox('ok', '✓ ' + t('correct'), full, meaning);
-      else if (kind === 'almost') {
+      if (kind === 'ok') {
+        fb = feedbackBox('ok', '✓ ' + t('correct'));
+        if (res?.matched && wordKey(res.matched) !== wordKey(w.en)) {
+          fb.append(h('div', null, t('alsoValid') + ' ', en(res.matched), ' — ', t('mainWord') + ' ', en(w.en)));
+        }
+        fb.append(full, meaning);
+      } else if (kind === 'fits') {
+        fb = feedbackBox('ok', '✓ ' + t('fitsAccepted'),
+          given, h('div', null, t('correctAnswer') + ' ', en(w.en, 'prompt-sm')), full, meaning);
+      } else if (kind === 'almost') {
         fb = feedbackBox('almost', '≈ ' + t('almost'),
-          h('div', null, t('yourAnswer') + ' ', en(typed)), h('div', null, t('correctSpelling') + ' ', en(res.matched)), full, meaning);
-      } else fb = feedbackBox('bad', '✗ ' + t('notQuite'), h('div', null, t('correctAnswer') + ' ', en(w.en, 'prompt-sm')), full, meaning);
+          given, h('div', null, t('correctSpelling') + ' ', en(res.matched)), full, meaning);
+      } else {
+        fb = feedbackBox('bad', '✗ ' + t('notQuite'), h('div', null, t('correctAnswer') + ' ', en(w.en, 'prompt-sm')), full, meaning);
+        if (fitsWord) {
+          fb.append(h('button', { class: 'btn small fits-btn', type: 'button', onclick: () => acceptFits(fitsWord) }, t('fitsBtn')));
+        }
+      }
       fb.append(h('div', { class: 'row center' }, speakerButton(ctx, sentence)));
-      out.append(fb, view.nextButton());
+      return fb;
     }
 
+    function showFeedback(...args) {
+      fbEl = feedback(...args);
+      nextBtn = view.nextButton();
+      out.append(fbEl, nextBtn);
+    }
+
+    /** "My word fits too": re-score the (already recorded) wrong answer as a partly credited correct one, once. */
+    function acceptFits(word) {
+      if (!lastOutcome || lastOutcome.correct) return;
+      lastOutcome = fitsOutcome(lastOutcome, { choice: mode === 'choice' });
+      view.revise(lastOutcome);
+      const nb = feedback('fits', null, word);
+      fbEl.replaceWith(nb);
+      fbEl = nb;
+      mark?.();
+      nextBtn?.focus();
+    }
+    let mark = null;
+
     if (mode === 'choice') {
-      const options = shuffle([w, ...pickDistractors(w, ctx.words, sentence)]);
+      const options = shuffle([w, ...pickDistractors(w, ctx.words, sentence, Math.random, 3, [...alts, ...near])]);
       const buttons = options.map((o, i) => h('button', {
         class: 'btn choice', type: 'button', dir: 'ltr', lang: 'en', onclick: () => pick(o, i),
       }, h('span', { class: 'choice-num muted', 'aria-hidden': 'true' }, String(i + 1)), o.en));
@@ -106,14 +146,16 @@ function start(container, ctx) {
         if (done) return;
         done = true;
         const correct = o.id === w.id;
-        view.answer({ correct, hintTier: hint.getTier(), typedLang: 'en', credit: 0.8 });
+        lastOutcome = { correct, hintTier: hint.getTier(), typedLang: 'en', credit: 0.8 };
+        view.answer(lastOutcome);
         hint.lock();
         buttons.forEach((b, k) => {
           b.disabled = true;
           if (options[k].id === w.id) b.classList.add('right');
           else if (k === i) b.classList.add('wrong');
         });
-        feedback(correct ? 'ok' : 'bad');
+        mark = () => buttons[i]?.classList.remove('wrong');
+        showFeedback(correct ? 'ok' : 'bad', null, o.en, correct ? null : o.en);
       };
       view.onKey((e) => {
         const n = Number(e.key);
@@ -135,16 +177,19 @@ function start(container, ctx) {
       if (done) return;
       let res = { result: 'wrong', matched: null };
       if (!giveUp) {
-        res = checkAnswer(value, [w.en], 'en', { reject: vocab });
+        res = checkAnswer(value, [w.en, ...alts], 'en', { reject: vocab });
         if (res.result === 'empty') { input.focus(); return; }
       }
       done = true;
       const correct = res.result === 'correct' || res.result === 'almost';
-      view.answer({ correct, almost: res.result === 'almost', hintTier: hint.getTier(), typedLang: 'en' });
+      lastOutcome = { correct, almost: res.result === 'almost', hintTier: hint.getTier(), typedLang: 'en' };
+      view.answer(lastOutcome);
       input.disabled = true;
       hint.lock();
       form.remove();
-      feedback(res.result === 'correct' ? 'ok' : res.result === 'almost' ? 'almost' : 'bad', res, value.trim());
+      const typed = value.trim();
+      const fitsWord = !correct && !giveUp && known.has(wordKey(typed)) ? typed : null;
+      showFeedback(res.result === 'correct' ? 'ok' : res.result === 'almost' ? 'almost' : 'bad', res, typed, fitsWord);
     }
   };
 

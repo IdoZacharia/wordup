@@ -62,6 +62,8 @@ Levels: 1=A1, 2=A2, 3=B1, 4=B2, 5=C1, 6=C2. Built-in word ids are derived from t
 
 Add to `js/data/sentences.js`: `word: ['A natural sentence that uses the word exactly as written.']` (key = lower-case English as in `words.js`, 1-2 sentences). The sentence **must contain the word in exactly that form as a whole word** (so `abandon`, not `abandoned`) because the game blanks it out; `node tests/run.mjs` verifies this for every entry.
 
+Several words can often fit one blank. An entry can therefore be an object `{ s: 'Bad weather may hinder the rescue work.', alt: ['hamper', 'impede'], near: ['delay'] }` (plain strings still work). `alt` = true synonyms in this sentence: typed, they count as **fully** correct, so be strict (same meaning, a/an before the blank, tense/number, collocation). `near` = grammatical but looser fits: not accepted automatically. Neither is ever offered as a wrong choice. Independently, a wrong typed answer that is a real word (word list, any `related` list, any `alt`/`near`, or any non-function word in the sentence data) shows a **My word fits too** button on the feedback: it re-scores that one answer as correct with 0.6 credit (the wrong answer is undone, not double counted: `reviseAnswer` in `js/engine.js`). After a wrong pick in choices mode the button is also shown, but since that is trivial to claim the credit is capped at 0.3 and the Leitner box does not advance (`fitsOutcome(o, { choice: true })`).
+
 ## Adding a game
 
 1. Create `js/games/mygame.js` exporting a default object:

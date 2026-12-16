@@ -5,11 +5,12 @@
 //   view.word, view.skill, view.ctx, view.body (element to render into), view.index/total
 //   view.onKey(fn)      register a keydown handler for the question phase (before answering)
 //   view.answer(outcome) -> result of engine.applyAnswer; marks the question answered
+//   view.revise(outcome) replace the recorded answer by another outcome (undo + re-record, counted once)
 //   view.nextButton()   -> a "Next" button element (wired to view.next)
 //   view.next()         go on (guarded against the same Enter key press that submitted the answer)
 import { h, clear, en, he, screenHeader } from '../ui.js';
 import { t } from '../i18n.js';
-import { pickWord, levelLabel, round1 } from '../engine.js';
+import { pickWord, levelLabel, round1, snapshotProgress, restoreProgress } from '../engine.js';
 
 export const ROUND_SIZE = 10;
 
@@ -74,6 +75,8 @@ export function runGame(container, ctx, game) {
     asked.add(word.id);
     lastId = word.id;
     const body = shell(`${idx + 1} / ${ROUND_SIZE}`, (idx / ROUND_SIZE) * 100);
+    let snap = null;
+    let entry = null;
     const view = {
       ctx, word, body, index: idx, total: ROUND_SIZE, skill: progress.skill,
       answered: false, answeredAt: 0, keyHandler: null,
@@ -81,8 +84,18 @@ export function runGame(container, ctx, game) {
       answer(outcome) {
         view.answered = true;
         view.answeredAt = performance.now();
+        snap = snapshotProgress(ctx.state.progress, word.id);
         const res = ctx.record(word, outcome);
-        results.push({ word, correct: outcome.correct, wasNew: res.wasNew });
+        entry = { word, correct: outcome.correct, wasNew: res.wasNew };
+        results.push(entry);
+        return res;
+      },
+      revise(outcome) {
+        if (!entry || !snap) return null;
+        restoreProgress(ctx.state.progress, word.id, snap);
+        const res = ctx.record(word, outcome);
+        entry.correct = outcome.correct;
+        entry.wasNew = res.wasNew;
         return res;
       },
       next() {

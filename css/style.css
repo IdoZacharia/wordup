@@ -170,6 +170,7 @@ textarea { resize: vertical; font-size: .95rem; }
 
 /* word in context */
 .sentence { font-size: 1.3rem; font-weight: 600; line-height: 1.5; text-align: center; overflow-wrap: anywhere; }
+.feedback .fits-btn { align-self: flex-start; margin-block-start: 6px; }
 .sentence-full .hit { color: var(--primary); }
 .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .btn.choice { position: relative; font-size: 1.05rem; overflow-wrap: anywhere; }

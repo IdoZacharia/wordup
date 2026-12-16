@@ -1,7 +1,7 @@
 // Offline service worker: precaches the whole app, then serves cache-first.
 // IMPORTANT: bump CACHE_VERSION whenever any file changes, otherwise installed apps keep the old files.
 // (If you add/remove files, update ASSETS too - tests/run.mjs checks that every file is listed.)
-const CACHE_VERSION = 'v4';
+const CACHE_VERSION = 'v6';
 const CACHE = 'wordup-' + CACHE_VERSION;
 
 const ASSETS = [

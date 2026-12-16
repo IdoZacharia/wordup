@@ -9,7 +9,7 @@ import * as E from '../js/engine.js';
 import { parseLine, parseLines, builtInWords, formatLine } from '../js/words.js';
 import { createStorage } from '../js/storage.js';
 import { normalizeState } from '../js/state.js';
-import { containsWord, blankSentence, splitSentence, sentencesFor, validSentence, BLANK } from '../js/sentences.js';
+import { containsWord, blankSentence, splitSentence, sentencesFor, sentenceItemsFor, sentenceText, sentenceAlts, sentenceNear, knownWordSet, validSentence, wordRegex, BLANK } from '../js/sentences.js';
 import { SENTENCES } from '../js/data/sentences.js';
 import { buildBoard, boardPoints, shuffled } from '../js/games/match.js';
 import { pickDistractors, wordShape } from '../js/games/context.js';
@@ -337,7 +337,8 @@ test('sentence data: 300+ words, each sentence has its word as a whole word, 1-2
     assert.equal(k, k.toLowerCase());
     const list = SENTENCES[k];
     assert.ok(Array.isArray(list) && list.length >= 1 && list.length <= 2, 'count: ' + k);
-    for (const sn of list) {
+    for (const entry of list) {
+      const sn = sentenceText(entry);
       assert.ok(containsWord(sn, k), `"${sn}" must contain "${k}"`);
       assert.ok(blankSentence(sn, k).includes(BLANK), 'blank: ' + k);
       assert.ok(!blankSentence(sn, k).toLowerCase().match(new RegExp('\\b' + k + '\\b')), 'leaks: ' + k);
@@ -346,6 +347,123 @@ test('sentence data: 300+ words, each sentence has its word as a whole word, 1-2
     if (known.has(k)) covered += 1;
   }
   assert.ok(covered >= 300, 'built-in words with a sentence: ' + covered);
+});
+test('sentence alternates: valid shape, not the word itself, not already in the sentence', () => {
+  let n = 0;
+  for (const [k, list] of Object.entries(SENTENCES)) for (const e of list) {
+    if (typeof e === 'string') continue;
+    n += 1;
+    const alt = sentenceAlts(e), near = sentenceNear(e);
+    assert.ok(typeof e.s === 'string' && alt.length + near.length >= 1 && alt.length <= 8 && near.length <= 12, 'shape: ' + k);
+    assert.ok(e.alt === undefined || Array.isArray(e.alt), 'alt array: ' + k);
+    assert.ok(e.near === undefined || Array.isArray(e.near), 'near array: ' + k);
+    // "a ____" / "an ____": full-credit alternates must take the same article as the answer
+    const m = wordRegex(k, 'iu').exec(e.s);
+    const art = e.s.slice(0, m.index).match(/(an?)\s+$/i)?.[1].toLowerCase();
+    for (const a of [...alt, ...near]) {
+      assert.ok(/^[a-z]+( [a-z]+)?$/.test(a), 'alt format: ' + a);
+      assert.notEqual(a, k);
+      assert.ok(!containsWord(e.s, a), `alt "${a}" already in "${e.s}"`);
+      assert.ok(!givesAway(a, k), `alt "${a}" is just a form of "${k}"`);
+    }
+    for (const a of alt) {
+      if (art) assert.equal(art === 'an', /^[aeiou]/.test(a), `"${art} ${a}" in "${e.s}"`);
+    }
+    const all = [...alt, ...near];
+    assert.equal(new Set(all).size, all.length, 'duplicate alt/near: ' + k);
+    // nothing else in the sentence gives the answer away (e.g. "achievement" next to the "achieve" blank)
+    for (const x of blankSentence(e.s, k).match(/\p{L}{4,}/gu) || []) assert.ok(!givesAway(x, k), `"${x}" gives away "${k}"`);
+  }
+  assert.ok(n >= 40, 'alternates: ' + n);
+});
+test('sentenceItemsFor: plain strings and {s, alt} both work; sentencesFor returns text', () => {
+  const map = { foo: ['I like foo a lot.', { s: 'We often foo in the park.', alt: ['bar', 'baz'] }] };
+  assert.deepEqual(sentenceItemsFor({ en: 'foo' }, map), [{ s: 'I like foo a lot.', alt: [], near: [] }, { s: 'We often foo in the park.', alt: ['bar', 'baz'], near: [] }]);
+  assert.deepEqual(sentenceItemsFor({ en: 'foo' }, { foo: [{ s: 'We foo here.', near: ['qux'] }] }), [{ s: 'We foo here.', alt: [], near: ['qux'] }]);
+  assert.deepEqual(sentenceNear('x'), []);
+  assert.deepEqual(sentencesFor({ en: 'foo' }, map), ['I like foo a lot.', 'We often foo in the park.']);
+  assert.deepEqual(sentenceAlts('x'), []);
+  assert.deepEqual(sentenceItemsFor({ en: 'hinder' }).map((x) => x.alt).flat().slice(0, 2), ['hamper', 'impede']);
+  assert.deepEqual(sentenceItemsFor({ en: 'foo', custom: true, sentence: 'I like foo.' }), [{ s: 'I like foo.', alt: [], near: [] }]);
+});
+test('alt answers are accepted by checkAnswer as fully correct (with "to", case)', () => {
+  const r = checkAnswer(' To Hamper ', ['hinder', 'hamper', 'impede'], 'en', { reject: new Set(['hamper', 'hinder']) });
+  assert.equal(r.result, 'correct'); assert.equal(r.matched, 'hamper');
+  assert.equal(checkAnswer('hamperr', ['hinder', 'hamper'], 'en').result, 'almost');
+  assert.equal(checkAnswer('block', ['hinder', 'hamper'], 'en').result, 'wrong');
+});
+test('knownWordSet: list words, related words, sentence words and alts', () => {
+  const k = knownWordSet([{ en: 'Abandon', related: ['desert', 'leave behind'] }, { en: 'to run', related: [] }], { foo: ['The cat sat down.', { s: 'It is a foo.', alt: ['zzalt'] }] });
+  for (const w of ['abandon', 'desert', 'leave behind', 'run', 'cat', 'sat', 'zzalt', 'foo']) assert.ok(k.has(w), w);
+  assert.ok(!k.has('qwertyx'));
+  assert.ok(knownWordSet([]).has('rescue'));
+  assert.ok(knownWordSet([], { foo: [{ s: 'It is a foo.', near: ['zznear'] }] }).has('zznear'));
+  // function words are not "real answers": typing "the" or "is" must not offer "my word fits too"
+  const all = knownWordSet(builtInWords());
+  for (const fw of ['the', 'a', 'is', 'and', 'to', 'you', 'dont', "don't"]) assert.ok(!all.has(fw.replace("'", '')), fw);
+});
+test('pickDistractors never offers an alternate of the sentence', () => {
+  const words = builtInWords();
+  const w = words.find((x) => x.en === 'hinder');
+  const alts = ['hamper', 'impede', 'obstruct', 'delay'];
+  const extra = [...words, ...alts.map((a, i) => ({ id: 'x' + i, en: a, he: ['x' + a], level: w.level, related: [] }))];
+  for (let s = 1; s <= 30; s++) {
+    const d = pickDistractors(w, extra, 'Bad weather may ____ the rescue work.', seeded(s), 3, alts);
+    assert.ok(d.every((x) => !alts.includes(x.en)), 'alt offered: ' + d.map((x) => x.en));
+  }
+  // tiny pool: without the exclusion the alternates are the nearest options, with it they vanish
+  const tiny = [w, ...alts.map((a, i) => ({ id: 'y' + i, en: a, he: ['y' + a], level: w.level })), { id: 'z1', en: 'ponder', he: ['zz1'], level: w.level }, { id: 'z2', en: 'muster', he: ['zz2'], level: w.level }];
+  assert.ok(pickDistractors(w, tiny, '', seeded(1), 3).some((x) => alts.includes(x.en)));
+  assert.deepEqual(pickDistractors(w, tiny, '', seeded(1), 3, alts).map((x) => x.en).sort(), ['muster', 'ponder']);
+});
+test('"my word fits too": outcome is correct with 0.6 credit; revise counts the answer once', () => {
+  const o = E.fitsOutcome({ correct: false, hintTier: 0, typedLang: 'en' });
+  assert.equal(o.correct, true); assert.equal(o.almost, false); assert.equal(E.creditFor(o), E.FITS_CREDIT);
+  assert.equal(E.creditFor(E.fitsOutcome({ correct: false, typedLang: 'en', credit: 0.8 })), 0.8 * E.FITS_CREDIT);
+  const w = { id: 'b:x', level: 4 };
+  const now = Date.UTC(2026, 0, 10, 12);
+  const mk = () => { const p = E.newProgress(); E.applyAnswer(p, { id: 'b:y', level: 3 }, { correct: true }, now); return p; };
+  const p = mk(); const before = JSON.parse(JSON.stringify(p));
+  const snap = E.snapshotProgress(p, w.id);
+  E.applyAnswer(p, w, { correct: false, typedLang: 'en' }, now);
+  assert.ok(p.skill < before.skill && p.stats[w.id].wrong === 1);
+  E.reviseAnswer(p, w, snap, o, now);
+  const direct = mk(); E.applyAnswer(direct, w, o, now);
+  assert.deepEqual(p, direct);                       // same as if the answer had been "fits" from the start
+  assert.equal(p.totals.answered, before.totals.answered + 1);
+  assert.equal(p.totals.correct, before.totals.correct + 1);
+  assert.equal(p.stats[w.id].wrong, 0); assert.equal(p.stats[w.id].correct, 1);
+  assert.ok(p.skill > before.skill);
+  E.restoreProgress(p, w.id, snap);                  // a word never seen before is removed again
+  assert.deepEqual(p, before);
+});
+test('"my word fits too" in choices mode: credit capped at 0.3, Leitner box does not advance', () => {
+  const o = E.fitsOutcome({ correct: false, hintTier: 0, typedLang: 'en', credit: 0.8 }, { choice: true });
+  assert.equal(o.correct, true); assert.equal(o.holdBox, true);
+  assert.ok(E.creditFor(o) <= E.FITS_CHOICE_CREDIT + 1e-9 && E.FITS_CHOICE_CREDIT <= 0.3);
+  assert.equal(E.fitsOutcome({ correct: false }).holdBox, undefined);          // typing mode: unchanged
+  const now = Date.UTC(2026, 0, 10, 12);
+  const today = E.dayIndex(new Date(now));
+  const w = { id: 'b:x', level: 4 };
+  for (const startBox of [0, 2, 5]) {
+    const p = E.newProgress();
+    if (startBox) p.stats[w.id] = { ...E.newStat(today - 10), box: startBox, due: today, seen: 3, correct: 2 };
+    const before = JSON.parse(JSON.stringify(p));
+    const snap = E.snapshotProgress(p, w.id);
+    E.applyAnswer(p, w, { correct: false, credit: 0.8 }, now);
+    E.reviseAnswer(p, w, snap, o, now);
+    assert.equal(p.stats[w.id].box, Math.max(1, startBox), 'box held: ' + startBox);
+    assert.equal(p.stats[w.id].wrong, 0); assert.equal(p.totals.answered, 1); assert.equal(p.totals.correct, 1);
+    assert.equal(p.streak.count, 1);
+    // skill gain is smaller than a normal correct choice answer
+    const q = JSON.parse(JSON.stringify(before)); E.applyAnswer(q, w, { correct: true, credit: 0.8 }, now);
+    assert.ok(p.skill > before.skill && p.skill < q.skill);
+    E.restoreProgress(p, w.id, snap); assert.deepEqual(p, before);         // undo is exact
+  }
+  // revising twice from the same snapshot still counts once
+  const p = E.newProgress(); const snap = E.snapshotProgress(p, w.id);
+  E.applyAnswer(p, w, { correct: false }, now); E.reviseAnswer(p, w, snap, o, now); E.reviseAnswer(p, w, snap, o, now);
+  assert.equal(p.totals.answered, 1); assert.equal(p.stats[w.id].seen, 1);
 });
 test('normalizeState keeps a valid custom sentence, drops one without the word, validates contextMode', () => {
   const d = normalizeState({ settings: { contextMode: 'type' }, custom: [
