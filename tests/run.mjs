@@ -1,0 +1,298 @@
+// Dependency-free tests:  node tests/run.mjs
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { normalize, checkAnswer, levenshtein, vocabularySet } from '../js/check.js';
+import { safeRelated, givesAway } from '../js/games/hint.js';
+import * as E from '../js/engine.js';
+import { parseLine, parseLines, builtInWords, formatLine } from '../js/words.js';
+import { createStorage } from '../js/storage.js';
+import { normalizeState } from '../js/state.js';
+
+let passed = 0, failed = 0;
+function test(name, fn) {
+  try { fn(); passed++; console.log('  ok   ' + name); } catch (e) { failed++; console.log('  FAIL ' + name + '\n       ' + (e && e.message)); }
+}
+// deterministic rng
+function seeded(seed = 1) { return () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }; }
+
+console.log('check.js');
+test('normalize: case, whitespace, punctuation', () => {
+  assert.equal(normalize('  Hello,   World! '), 'hello world');
+  assert.equal(normalize("Don't"), 'dont');
+  assert.equal(normalize('well-known'), 'well known');
+});
+test('normalize: strips nikud and folds final letters', () => {
+  assert.equal(normalize('שָׁלוֹם'), normalize('שלום'));
+  assert.equal(normalize('מים'), normalize('מימ'));
+  assert.equal(normalize('ספר'), 'ספר');
+  assert.equal(normalize('ךםןףץ'), 'כמנפצ');
+});
+test('levenshtein', () => {
+  assert.equal(levenshtein('kitten', 'sitting'), 3);
+  assert.equal(levenshtein('', 'abc'), 3);
+  assert.equal(levenshtein('same', 'same'), 0);
+});
+test('exact + any translation accepted', () => {
+  assert.equal(checkAnswer('מצוין', ['נהדר', 'מצוין'], 'he').result, 'correct');
+  assert.equal(checkAnswer('נהדר', ['נהדר', 'מצוין'], 'he').matched, 'נהדר');
+});
+test('final letters equal (user types regular letter at word end)', () => {
+  assert.equal(checkAnswer('שלומ', ['שלום'], 'he').result, 'correct');
+  assert.equal(checkAnswer('מיים', ['מים'], 'he').result, 'wrong');
+});
+test('nikud in answer or input', () => {
+  assert.equal(checkAnswer('שלום', ['שָׁלוֹם'], 'he').result, 'correct');
+});
+test('English: optional "to " prefix both ways', () => {
+  assert.equal(checkAnswer('run', ['to run'], 'en').result, 'correct');
+  assert.equal(checkAnswer('to run', ['run'], 'en').result, 'correct');
+  assert.equal(checkAnswer('TO RUN ', ['to run'], 'en').result, 'correct');
+});
+test('almost: distance 1 on words >= 5 chars', () => {
+  const r = checkAnswer('recieve', ['receive'], 'en');
+  assert.equal(r.result, 'wrong'); // transposition = distance 2
+  const r2 = checkAnswer('recive', ['receive'], 'en');
+  assert.equal(r2.result, 'almost'); assert.equal(r2.matched, 'receive');
+  assert.equal(checkAnswer('appel', ['apple'], 'en').result, 'wrong'); // swap = 2
+  assert.equal(checkAnswer('aple', ['apple'], 'en').result, 'almost');
+});
+test('no "almost" for short words', () => {
+  assert.equal(checkAnswer('cta', ['cat'], 'en').result, 'wrong');
+  assert.equal(checkAnswer('dag', ['dog'], 'en').result, 'wrong');
+});
+test('almost can be disabled', () => {
+  assert.equal(checkAnswer('aple', ['apple'], 'en', { allowAlmost: false }).result, 'wrong');
+});
+test('empty input', () => {
+  assert.equal(checkAnswer('   ', ['x'], 'en').result, 'empty');
+  assert.equal(checkAnswer('!!', ['x'], 'en').result, 'empty');
+});
+test('parenthetical notes in answers are optional', () => {
+  assert.equal(checkAnswer('לדעוך', ['לדעוך (פועל)'], 'he').result, 'correct');
+});
+test('wrong answer', () => {
+  assert.equal(checkAnswer('banana', ['apple'], 'en').result, 'wrong');
+});
+test('typing a different real word is wrong, not "almost" (affect vs effect)', () => {
+  const vocab = vocabularySet([{ en: 'effect', he: ['השפעה'] }, { en: 'affect', he: ['להשפיע'] }, { en: 'to advise', he: ['לייעץ'] }], 'en');
+  assert.equal(checkAnswer('affect', ['effect'], 'en', { reject: vocab }).result, 'wrong');
+  assert.equal(checkAnswer('efect', ['effect'], 'en', { reject: vocab }).result, 'almost');
+  assert.equal(checkAnswer('effect', ['effect'], 'en', { reject: vocab }).result, 'correct');
+  assert.ok(vocab.has('advise'));
+  const heVocab = vocabularySet([{ en: 'x', he: ['להשפיע'] }], 'he');
+  assert.equal(checkAnswer('להשפיע', ['להשפיעה'], 'he', { reject: heVocab }).result, 'wrong');
+});
+
+console.log('hint.js');
+test('related-word hints never give the answer away', () => {
+  assert.ok(givesAway('disagree', 'agree')); assert.ok(givesAway('building', 'build')); assert.ok(givesAway('invitation', 'invite'));
+  assert.ok(givesAway('to run', 'run')); assert.ok(!givesAway('decision', 'decide')); assert.ok(!givesAway('cat', 'catch'));
+  const w = { en: 'agree', related: ['accept', 'consent', 'disagree', 'Agree'] };
+  assert.deepEqual(safeRelated(w, ['agree']), ['accept', 'consent']);
+  assert.deepEqual(safeRelated({ en: 'x', related: ['big', 'large'] }, ['large']), ['big']); // synonyms accepted as answers are hidden too
+});
+for (const w of builtInWords()) {
+  for (const r of safeRelated(w, [w.en])) if (normalize(r) === normalize(w.en)) throw new Error('hint leaks answer: ' + w.en);
+}
+
+console.log('engine.js');
+test('levelLabel', () => {
+  assert.equal(E.levelLabel(1), 'A1'); assert.equal(E.levelLabel(3.4), 'B1'); assert.equal(E.levelLabel(3.6), 'B2'); assert.equal(E.levelLabel(6), 'C2');
+});
+test('expectedScore decreases with level', () => {
+  assert.ok(E.expectedScore(3, 1) > E.expectedScore(3, 3));
+  assert.ok(E.expectedScore(3, 3) > E.expectedScore(3, 5));
+  assert.ok(Math.abs(E.expectedScore(3, 3) - 0.5) < 1e-9);
+});
+test('correct on harder word raises more', () => {
+  const hard = E.updateSkill(3, 5, true) - 3, easy = E.updateSkill(3, 1, true) - 3;
+  assert.ok(hard > easy && easy >= 0);
+});
+test('wrong on easier word lowers more', () => {
+  const easy = 3 - E.updateSkill(3, 1, false), hard = 3 - E.updateSkill(3, 5, false);
+  assert.ok(easy > hard && hard > 0);
+});
+test('hint / almost reduce gain', () => {
+  const full = E.updateSkill(3, 4, true, E.creditFor({}));
+  const h1 = E.updateSkill(3, 4, true, E.creditFor({ hintTier: 1 }));
+  const h2 = E.updateSkill(3, 4, true, E.creditFor({ hintTier: 2 }));
+  const al = E.updateSkill(3, 4, true, E.creditFor({ almost: true, typedLang: 'en' }));
+  assert.ok(full > h1 && h1 > h2 && h2 > 3);
+  assert.ok(full > al);
+  assert.ok(E.creditFor({ almost: true, typedLang: 'en' }) < E.creditFor({ almost: true, typedLang: 'he' }));
+});
+test('skill is clamped to 1..6', () => {
+  assert.equal(E.updateSkill(1, 1, false), 1);
+  assert.ok(E.updateSkill(6, 6, true) <= 6);
+  let s = 5.99; for (let i = 0; i < 50; i++) s = E.updateSkill(s, 6, true); assert.ok(s <= 6);
+});
+test('Leitner: correct advances box and schedules by interval', () => {
+  let s = E.updateStat(null, true, {}, 100, 0);
+  assert.equal(s.box, 1); assert.equal(s.due, 101);
+  s = E.updateStat(s, true, {}, 101, 0); assert.equal(s.box, 2); assert.equal(s.due, 104);
+  s = E.updateStat(s, true, {}, 104, 0); assert.equal(s.box, 3); assert.equal(s.due, 111);
+  s = E.updateStat(s, true, {}, 111, 0); s = E.updateStat(s, true, {}, 125, 0);
+  assert.equal(s.box, 5); assert.equal(s.due, 125 + 30);
+  s = E.updateStat(s, true, {}, 155, 0); assert.equal(s.box, 5);
+  assert.equal(s.correct, 6);
+});
+test('Leitner: wrong answer goes back to box 1, due today', () => {
+  let s = { box: 4, due: 50, correct: 3, wrong: 0, seen: 3, last: null };
+  s = E.updateStat(s, false, {}, 60, 5);
+  assert.equal(s.box, 1); assert.equal(s.due, 60); assert.equal(s.wrong, 1); assert.equal(s.last, 5);
+});
+test('Leitner: hint use does not advance box', () => {
+  let s = E.updateStat({ box: 2, due: 0, correct: 1, wrong: 0, seen: 1, last: null }, true, { hintTier: 1 }, 10, 0);
+  assert.equal(s.box, 2);
+  s = E.updateStat(null, true, { hintTier: 2 }, 10, 0); assert.equal(s.box, 1);
+});
+test('streak', () => {
+  let s = E.touchStreak({ last: null, count: 0 }, 10); assert.deepEqual(s, { last: 10, count: 1 });
+  s = E.touchStreak(s, 10); assert.equal(s.count, 1);
+  s = E.touchStreak(s, 11); assert.equal(s.count, 2);
+  s = E.touchStreak(s, 14); assert.equal(s.count, 1);
+  assert.equal(E.currentStreak({ last: 10, count: 5 }, 11), 5);
+  assert.equal(E.currentStreak({ last: 10, count: 5 }, 12), 0);
+});
+test('applyAnswer updates skill, stats, totals, streak', () => {
+  const p = E.newProgress();
+  const w = { id: 'x', level: 5 };
+  const r = E.applyAnswer(p, w, { correct: true }, Date.UTC(2026, 0, 10, 12));
+  assert.ok(r.wasNew && r.delta > 0 && p.skill > 3);
+  assert.equal(p.totals.answered, 1); assert.equal(p.totals.correct, 1);
+  assert.equal(p.stats.x.box, 1); assert.equal(p.streak.count, 1);
+  const before = p.skill;
+  E.applyAnswer(p, w, { correct: true, skillUpdate: false }, Date.UTC(2026, 0, 10, 13));
+  assert.equal(p.skill, before);
+});
+test('pickWord: new words mostly near skill; some above', () => {
+  const words = [];
+  for (let l = 1; l <= 6; l++) for (let i = 0; i < 40; i++) words.push({ id: `w${l}_${i}`, level: l });
+  const p = E.newProgress(); p.skill = 3.4;
+  const rng = seeded(7); const counts = [0, 0, 0, 0, 0, 0, 0];
+  for (let i = 0; i < 2000; i++) counts[E.pickWord(words, p, { rng }).level] += 1;
+  const near = counts[3] + counts[4] + counts[2];
+  assert.ok(near / 2000 > 0.8, 'near=' + near);
+  assert.ok(counts[5] + counts[6] > 0, 'some above expected');
+});
+test('pickWord: due words are mixed in; respects exclude and filter', () => {
+  const words = Array.from({ length: 30 }, (_, i) => ({ id: 'a' + i, level: 3 }));
+  const p = E.newProgress();
+  p.stats.a0 = { box: 2, due: 5, correct: 1, wrong: 0, seen: 1, last: 0 };
+  p.stats.a1 = { box: 2, due: 99, correct: 1, wrong: 0, seen: 1, last: 0 }; // not due
+  const rng = seeded(3); let dueHits = 0;
+  for (let i = 0; i < 400; i++) { const w = E.pickWord(words, p, { today: 10, rng }); if (w.id === 'a0') dueHits++; assert.notEqual(w.id, 'a1'); }
+  assert.ok(dueHits > 120 && dueHits < 280, 'dueHits=' + dueHits);
+  const ex = new Set(['a0']);
+  for (let i = 0; i < 100; i++) assert.notEqual(E.pickWord(words, p, { today: 10, rng, exclude: ex }).id, 'a0');
+  assert.equal(E.pickWord(words, p, { filter: () => false }), null);
+});
+test('pickWord: falls back to not-yet-due words when nothing else', () => {
+  const words = [{ id: 'a', level: 1 }];
+  const p = E.newProgress(); p.stats.a = { box: 3, due: 500, correct: 1, wrong: 0, seen: 1, last: 0 };
+  assert.equal(E.pickWord(words, p, { today: 1 }).id, 'a');
+});
+test('placement: all correct -> high, all wrong -> low, 12 questions', () => {
+  const words = builtInWords();
+  const run = (fn) => {
+    const pl = E.createPlacement(); const rng = seeded(5); let n = 0;
+    while (!pl.done) { const w = pl.pick(words, rng); pl.answer(w, fn(w, n)); n++; }
+    assert.equal(n, 12); return pl.result();
+  };
+  assert.ok(run(() => true) >= 5.5);
+  assert.ok(run(() => false) <= 1.5);
+  const mid = run((w) => w.level <= 4); // knows up to level 4
+  assert.ok(mid >= 3.2 && mid <= 5, 'mid=' + mid);
+  const low = run((w) => w.level <= 2);
+  assert.ok(low >= 1.5 && low <= 3.2, 'low=' + low);
+});
+test('placement: goes up on correct, down on wrong, no repeated words', () => {
+  const words = builtInWords(); const pl = E.createPlacement(); const rng = seeded(9);
+  const w1 = pl.pick(words, rng); const l0 = pl.nextLevel(); pl.answer(w1, true); assert.ok(pl.nextLevel() >= l0);
+  const l1 = pl.nextLevel(); const w2 = pl.pick(words, rng); pl.answer(w2, false); assert.ok(pl.nextLevel() <= l1);
+  assert.notEqual(w1.id, w2.id);
+});
+test('summarize + difficultWords', () => {
+  const words = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  const stats = { a: { box: 4, due: 0, correct: 4, wrong: 0 }, b: { box: 1, due: 0, correct: 0, wrong: 3 }, c: { box: 2, due: 99, correct: 1, wrong: 1 } };
+  const s = E.summarize(words, stats, 5);
+  assert.deepEqual(s.byBox, [0, 1, 1, 0, 1, 0]); assert.equal(s.learned, 1); assert.equal(s.due, 2);
+  assert.deepEqual(E.difficultWords(words, stats).map((x) => x.word.id), ['b', 'c']);
+});
+
+console.log('words.js / state / storage');
+test('parseLine', () => {
+  assert.deepEqual(parseLine('dog|כלב|1|cat,pet'), { en: 'dog', he: ['כלב'], level: 1, related: ['cat', 'pet'] });
+  assert.deepEqual(parseLine(' wane | לדעוך / להתמעט |auto'), { en: 'wane', he: ['לדעוך', 'להתמעט'], level: null, related: [] });
+  assert.equal(parseLine('// comment'), null); assert.equal(parseLine('nohebrew|'), null); assert.equal(parseLine(''), null);
+  assert.equal(parseLine('a|ב|9').level, 6);
+});
+test('parseLines reports bad lines; formatLine round-trips', () => {
+  const r = parseLines('a|ב|2|x\n\nbroken\nc|ד/ה|4|y,z');
+  assert.equal(r.words.length, 2); assert.deepEqual(r.bad, [3]);
+  assert.deepEqual(parseLine(formatLine({ en: 'c', he: ['ד', 'ה'], level: 4, related: ['y', 'z'] })), r.words[1]);
+});
+test('built-in word list is sane', () => {
+  const ws = builtInWords();
+  assert.ok(ws.length >= 400);
+  const ids = new Set(ws.map((w) => w.id)); assert.equal(ids.size, ws.length, 'unique ids');
+  for (const w of ws) { assert.ok(w.en && w.he.length && w.level >= 1 && w.level <= 6, w.id); assert.equal(w.custom, false); }
+  for (let l = 1; l <= 6; l++) assert.ok(ws.some((w) => w.level === l), 'level ' + l);
+});
+test('storage with injected backend + failure fallback', () => {
+  const m = new Map();
+  const st = createStorage({ getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) });
+  st.setJSON('k', { a: 1 }); assert.deepEqual(st.getJSON('k'), { a: 1 }); assert.equal(st.getJSON('nope', 5), 5);
+  const bad = createStorage({ getItem: () => { throw new Error('x'); }, setItem: () => { throw new Error('quota'); }, removeItem() {} });
+  assert.equal(bad.setJSON('k', 1), false); assert.equal(bad.getJSON('k', 'fb'), 'fb');
+});
+test('normalizeState repairs junk and keeps valid data', () => {
+  const d = normalizeState({ settings: { lang: 'zz', direction: 'he-en' }, progress: { skill: 99, placed: 1 }, custom: [{ en: 'x', he: ['ב'], level: 99 }, { bad: true }] });
+  assert.equal(d.settings.lang, 'he'); assert.equal(d.settings.direction, 'he-en'); assert.equal(d.progress.skill, 3);
+  assert.equal(d.custom.length, 1); assert.equal(d.custom[0].level, 6); assert.equal(d.custom[0].custom, true);
+  assert.equal(normalizeState(null).custom.length, 0);
+});
+test('normalizeState sanitizes junk stats / streak / custom words from an imported file', () => {
+  const d = normalizeState({
+    progress: { stats: { a: { box: 'x', due: '5', correct: -2 }, b: null, c: { box: 99, due: 10.5, last: 'y' } }, streak: { last: 'yesterday', count: 'z' }, totals: { answered: 3, correct: 9 } },
+    custom: [{ id: 'c:1', en: ' cat ', he: ['חתול', '', 5] }, { id: 'c:1', en: 'dog', he: ['כלב'], related: 'oops' }, { en: '   ', he: ['x'] }, { en: 'y', he: [null, ''] }],
+  });
+  assert.deepEqual(d.progress.stats.a, { box: 0, due: 0, correct: 0, wrong: 0, seen: 0, last: null });
+  assert.equal(d.progress.stats.b, undefined);
+  assert.equal(d.progress.stats.c.box, 5); assert.equal(d.progress.stats.c.due, 10);
+  assert.deepEqual(d.progress.streak, { last: null, count: 0 });
+  assert.deepEqual(d.progress.totals, { answered: 3, correct: 3 });
+  assert.equal(d.custom.length, 2);
+  assert.equal(d.custom[0].en, 'cat'); assert.deepEqual(d.custom[0].he, ['חתול', '5']);
+  assert.notEqual(d.custom[0].id, d.custom[1].id, 'duplicate ids made unique');
+  assert.deepEqual(d.custom[1].related, []);
+  // the engine keeps working on sanitized data (no NaN)
+  const p = d.progress; E.applyAnswer(p, { id: 'a', level: 3 }, { correct: true });
+  assert.ok(Number.isFinite(p.stats.a.due) && Number.isFinite(p.skill));
+  assert.equal(E.summarize([{ id: 'c' }], p.stats, 0).byBox.length, 6);
+});
+
+console.log('project');
+const root = join(fileURLToPath(import.meta.url), '..', '..');
+function walk(d) { return readdirSync(d).flatMap((n) => { const p = join(d, n); return statSync(p).isDirectory() ? walk(p) : [p]; }); }
+test('service worker precache lists every app file', () => {
+  const sw = readFileSync(join(root, 'sw.js'), 'utf8');
+  const files = ['index.html', 'manifest.webmanifest', ...['css', 'js', 'icons'].flatMap((d) => walk(join(root, d)).map((p) => relative(root, p).replaceAll('\\', '/')))];
+  for (const f of files) assert.ok(sw.includes(`'./${f}'`), 'missing in sw.js: ' + f);
+});
+test('i18n: en and he have the same keys; every t(...) key exists', () => {
+  const src = readFileSync(join(root, 'js/i18n.js'), 'utf8');
+  const a = src.indexOf('const en = {'), b = src.indexOf('const he = {'), c = src.indexOf('const DICT');
+  const keys = (s) => new Set([...s.matchAll(/(?:^|[,{ ])([a-zA-Z0-9]+): ['"]/gm)].map((m) => m[1]));
+  const ke = keys(src.slice(a, b)), kh = keys(src.slice(b, c));
+  assert.deepEqual([...ke].filter((k) => !kh.has(k)), []); assert.deepEqual([...kh].filter((k) => !ke.has(k)), []);
+  const used = new Set();
+  for (const f of walk(join(root, 'js')).filter((p) => p.endsWith('.js') && !p.includes('data') && !p.endsWith('i18n.js')))
+    for (const m of readFileSync(f, 'utf8').matchAll(/\bt\(\s*(?:[^'"()]*\?\s*)?'([A-Za-z0-9]+)'(?:\s*:\s*'([A-Za-z0-9]+)')?/g)) { used.add(m[1]); if (m[2]) used.add(m[2]); }
+  assert.deepEqual([...used].filter((k) => !ke.has(k)), []);
+});
+
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

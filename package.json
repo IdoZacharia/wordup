@@ -1,0 +1,7 @@
+{
+  "name": "wordup",
+  "private": true,
+  "type": "module",
+  "description": "Static PWA - no dependencies, no build step. package.json only marks .js files as ES modules for the Node tests.",
+  "scripts": { "test": "node tests/run.mjs" }
+}

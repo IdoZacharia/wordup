@@ -1,0 +1,126 @@
+// UI strings (English / Hebrew). Use t('key', {var}) ; {var} placeholders are replaced.
+// Hebrew switches the document to RTL.
+
+const en = {
+  appName: 'WordUp',
+  back: 'Back', ok: 'OK', cancel: 'Cancel', save: 'Save', add: 'Add', edit: 'Edit', delete: 'Delete', home: 'Home',
+  next: 'Next', finish: 'Finish', check: 'Check', dontKnow: "I don't know", language: 'Language',
+  on: 'On', off: 'Off', mixed: 'Mixed', reset: 'Reset', import: 'Import', export: 'Export',
+  // home
+  yourLevel: 'Your level', streak: 'Day streak', learned: 'Words learned', dueToday: 'Due today', games: 'Games',
+  myWords: 'My words', progress: 'Progress', settings: 'Settings',
+  placementTitle: 'Placement test', placementStart: 'Start test', placementRetake: 'Retake placement test',
+  placementDesc: 'About 12 quick words to find your starting level.',
+  placementIntro: 'You will see 12 English words, one by one. Type the Hebrew meaning. The test adapts to your answers.',
+  placementResult: 'Your starting level',
+  // games
+  gameTranslate: 'Translate', gameListen: 'Listen & Type', gameHangman: 'Hangman',
+  noWords: 'No suitable words available.',
+  roundComplete: 'Round complete', score: 'Score', accuracy: 'Accuracy', newLearned: 'New words learned',
+  levelChange: 'Level estimate', toReview: 'Words to review', playAgain: 'Play again',
+  // answering
+  translateToHe: 'Translate to Hebrew', translateToEn: 'Translate to English',
+  typeHebrew: 'Type the Hebrew translation', typeEnglish: 'Type the English word', typeSpelling: 'Type what you hear',
+  correct: 'Correct!', almost: 'Almost! Watch the spelling.', notQuite: 'Not quite.',
+  correctAnswer: 'Answer:', correctSpelling: 'Correct spelling:', yourAnswer: 'You typed:', meaning: 'Meaning:',
+  alsoValid: 'Also valid:', mainWord: 'main word:',
+  // hints
+  hint: 'Hint', hintMore: 'More hint', hintAboveLevel: 'Above your level - a hint is free to try',
+  noRelated: 'No related words for this one.', hintLetters: '({n} letters)',
+  // listen
+  listen: 'Listen', listenSlow: 'Slow', listenPrompt: 'Listen and type the word you hear',
+  ttsOff: 'Text-to-speech is turned off in Settings.',
+  ttsUnsupported: 'Your browser does not support speech synthesis, so this game is unavailable.',
+  noVoices: 'No voice found on this device. Install an English text-to-speech voice in your phone settings.',
+  saveFailed: 'Could not save on this device (storage full or blocked). Export a backup.',
+  // hangman
+  hangmanClue: 'Guess the English word for:', hangmanHint: 'Hint (costs a life)', livesLeft: 'Lives left: {n}',
+  hangmanWin: 'You got it!', hangmanLose: 'Out of lives.',
+  // settings
+  directionMode: 'Translate direction', tts: 'Text-to-speech', ttsHint: 'Used by Listen & Type and the speaker buttons.',
+  backup: 'Backup', backupDesc: 'Export all progress and custom words to a JSON file, or restore from one.',
+  exportDone: 'Backup downloaded', importDone: 'Backup restored', importFailed: 'Could not read that file',
+  importConfirm: 'Importing replaces ALL current progress and custom words. Continue?',
+  resetProgress: 'Reset progress', resetDesc: 'Deletes learning progress and level. Custom words and settings stay.',
+  resetConfirm: 'Reset all learning progress? This cannot be undone.', resetDone: 'Progress reset',
+  // my words
+  addWord: 'Add a word', editWord: 'Edit word', english: 'English', hebrew: 'Hebrew', hebrewHint: 'Hebrew (separate several with /)',
+  level: 'Level', auto: 'Auto', related: 'Related words', relatedOptional: 'Related English words (optional, comma separated)',
+  needEnHe: 'Please enter the English word and at least one translation.', duplicateWord: 'You already have this word.',
+  saved: 'Saved', deleteConfirm: 'Delete "{word}"?', noCustom: 'No custom words yet.', yourWords: 'Your words ({n})',
+  bulkImport: 'Bulk import',
+  bulkHelp: 'One word per line: english|hebrew1/hebrew2|level 1-6 (or empty for auto)|related1,related2',
+  bulkResult: 'Added {added}, skipped {skipped}',
+  // progress
+  totalAnswers: 'Total answers', wordsByBox: 'Words by box', boxNew: 'New', boxN: 'Box {n}',
+  difficultWords: 'Difficult words', noDifficult: 'No mistakes yet - great!', wrongCount: '{n} wrong',
+};
+
+const he = {
+  appName: 'WordUp',
+  back: 'חזרה', ok: 'אישור', cancel: 'ביטול', save: 'שמירה', add: 'הוספה', edit: 'עריכה', delete: 'מחיקה', home: 'בית',
+  next: 'הבא', finish: 'סיום', check: 'בדיקה', dontKnow: 'לא יודע', language: 'שפה',
+  on: 'פועל', off: 'כבוי', mixed: 'מעורב', reset: 'איפוס', import: 'ייבוא', export: 'ייצוא',
+  yourLevel: 'הרמה שלך', streak: 'ימי רצף', learned: 'מילים שנלמדו', dueToday: 'לחזרה היום', games: 'משחקים',
+  myWords: 'המילים שלי', progress: 'התקדמות', settings: 'הגדרות',
+  placementTitle: 'מבחן רמה', placementStart: 'התחלת המבחן', placementRetake: 'ביצוע מבחן רמה מחדש',
+  placementDesc: 'כ-12 מילים קצרות כדי למצוא את רמת ההתחלה שלך.',
+  placementIntro: 'תוצגנה 12 מילים באנגלית, אחת אחת. כתבו את המשמעות בעברית. המבחן מתאים את עצמו לתשובות שלכם.',
+  placementResult: 'רמת ההתחלה שלך',
+  gameTranslate: 'תרגום', gameListen: 'הקשבה וכתיבה', gameHangman: 'תלה אותו',
+  noWords: 'אין מילים מתאימות.',
+  roundComplete: 'הסיבוב הסתיים', score: 'ניקוד', accuracy: 'דיוק', newLearned: 'מילים חדשות שנלמדו',
+  levelChange: 'הערכת רמה', toReview: 'מילים לחזרה', playAgain: 'שחקו שוב',
+  translateToHe: 'תרגמו לעברית', translateToEn: 'תרגמו לאנגלית',
+  typeHebrew: 'כתבו את התרגום בעברית', typeEnglish: 'כתבו את המילה באנגלית', typeSpelling: 'כתבו את מה ששמעתם',
+  correct: 'נכון!', almost: 'כמעט! שימו לב לאיות.', notQuite: 'לא בדיוק.',
+  correctAnswer: 'התשובה:', correctSpelling: 'האיות הנכון:', yourAnswer: 'כתבתם:', meaning: 'משמעות:',
+  alsoValid: 'תשובה תקפה גם:', mainWord: 'המילה העיקרית:',
+  hint: 'רמז', hintMore: 'עוד רמז', hintAboveLevel: 'מעל הרמה שלך - מותר לנסות רמז',
+  noRelated: 'אין מילים קשורות למילה הזו.', hintLetters: '({n} אותיות)',
+  listen: 'השמעה', listenSlow: 'לאט', listenPrompt: 'הקשיבו וכתבו את המילה שאתם שומעים',
+  ttsOff: 'הקראה קולית כבויה בהגדרות.',
+  ttsUnsupported: 'הדפדפן שלכם אינו תומך בהקראה קולית, ולכן המשחק אינו זמין.',
+  noVoices: 'לא נמצא קול הקראה במכשיר. התקינו קול הקראה באנגלית בהגדרות הטלפון.',
+  saveFailed: 'לא ניתן לשמור במכשיר (האחסון מלא או חסום). כדאי לייצא גיבוי.',
+  hangmanClue: 'נחשו את המילה באנגלית:', hangmanHint: 'רמז (עולה בחיים)', livesLeft: 'חיים שנותרו: {n}',
+  hangmanWin: 'הצלחתם!', hangmanLose: 'נגמרו החיים.',
+  directionMode: 'כיוון התרגום', tts: 'הקראה קולית', ttsHint: 'משמשת במשחק הקשבה וכתיבה ובכפתורי הרמקול.',
+  backup: 'גיבוי', backupDesc: 'ייצוא כל ההתקדמות והמילים האישיות לקובץ JSON, או שחזור מקובץ.',
+  exportDone: 'הגיבוי הורד', importDone: 'הגיבוי שוחזר', importFailed: 'לא ניתן לקרוא את הקובץ',
+  importConfirm: 'הייבוא יחליף את כל ההתקדמות והמילים האישיות הנוכחיות. להמשיך?',
+  resetProgress: 'איפוס התקדמות', resetDesc: 'מוחק את ההתקדמות והרמה. המילים האישיות וההגדרות נשארות.',
+  resetConfirm: 'לאפס את כל ההתקדמות? אי אפשר לבטל.', resetDone: 'ההתקדמות אופסה',
+  addWord: 'הוספת מילה', editWord: 'עריכת מילה', english: 'אנגלית', hebrew: 'עברית', hebrewHint: 'עברית (כמה תרגומים - מופרדים ב-/)',
+  level: 'רמה', auto: 'אוטומטי', related: 'מילים קשורות', relatedOptional: 'מילים קשורות באנגלית (לא חובה, מופרדות בפסיק)',
+  needEnHe: 'נא להזין את המילה באנגלית ותרגום אחד לפחות.', duplicateWord: 'המילה הזו כבר קיימת.',
+  saved: 'נשמר', deleteConfirm: 'למחוק את "{word}"?', noCustom: 'עדיין אין מילים אישיות.', yourWords: 'המילים שלך ({n})',
+  bulkImport: 'ייבוא קבוצתי',
+  bulkHelp: 'מילה בכל שורה: english|hebrew1/hebrew2|רמה 1-6 (או ריק לאוטומטי)|related1,related2',
+  bulkResult: 'נוספו {added}, דולגו {skipped}',
+  totalAnswers: 'סך התשובות', wordsByBox: 'מילים לפי קופסה', boxNew: 'חדשות', boxN: 'קופסה {n}',
+  difficultWords: 'מילים קשות', noDifficult: 'עדיין אין טעויות - מצוין!', wrongCount: '{n} טעויות',
+};
+
+const DICT = { en, he };
+let lang = 'en';
+
+/** Switch UI language and update <html lang dir>. */
+export function setLang(l) {
+  lang = DICT[l] ? l : 'en';
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'he' ? 'rtl' : 'ltr';
+  }
+}
+
+export const getLang = () => lang;
+
+export function t(key, vars) {
+  let s = DICT[lang][key] ?? DICT.en[key] ?? key;
+  if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
+  return s;
+}
+
+/** Pick from a {en, he} object (used by game registrations). */
+export const pick = (obj) => obj[lang] ?? obj.en;
