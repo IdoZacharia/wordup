@@ -13,6 +13,7 @@ import { containsWord, blankSentence, splitSentence, sentencesFor, sentenceItems
 import { SENTENCES } from '../js/data/sentences.js';
 import { buildBoard, boardPoints, shuffled } from '../js/games/match.js';
 import { pickDistractors, wordShape } from '../js/games/context.js';
+import * as L from '../js/learn.js';
 
 let passed = 0, failed = 0;
 function test(name, fn) {
@@ -552,6 +553,243 @@ test('boardPoints: pairs, mistakes and speed bonus', () => {
 });
 test('shuffled keeps all items', () => {
   assert.deepEqual([...shuffled([1, 2, 3, 4, 5], seeded(2))].sort(), [1, 2, 3, 4, 5]);
+});
+
+console.log('learn.js');
+const lw = (id, level, he = [id + '-he'], extra = {}) => ({ id, en: id, he, level, related: [], ...extra });
+test('unseenWords / unseenByLevel: only words without stats or box 0', () => {
+  const words = [lw('a', 1), lw('b', 2), lw('c', 2), lw('d', 6)];
+  const p = E.newProgress();
+  p.stats.b = { box: 1, due: 0, correct: 1, wrong: 0, seen: 1, last: 0 };
+  p.stats.c = { box: 0, due: 0, correct: 0, wrong: 0, seen: 0, last: null };
+  assert.deepEqual(L.unseenWords(words, p).map((w) => w.id), ['a', 'c', 'd']);
+  assert.deepEqual(L.unseenByLevel(words, p), [1, 1, 0, 0, 0, 1]);
+});
+test('chooseNewWords: unseen only, right count, prefers words with sentences and the target level', () => {
+  const words = builtInWords();
+  const p = E.newProgress(); p.skill = 5;
+  for (const w of words.slice(0, 40)) p.stats[w.id] = { box: 2, due: 0, correct: 2, wrong: 0, seen: 2, last: 0 };
+  const hasS = (w) => sentencesFor(w).length > 0;
+  for (let s = 1; s <= 10; s++) {
+    const pick = L.chooseNewWords(words, p, { count: 10, rng: seeded(s) });
+    assert.equal(pick.length, 10);
+    assert.equal(new Set(pick.map((w) => w.id)).size, 10);
+    assert.ok(pick.every((w) => L.isUnseen(p, w)));
+    assert.ok(pick.every((w) => Math.abs(w.level - 5.5) <= 1.5), 'near level ' + pick.map((w) => w.level));
+    assert.ok(pick.filter(hasS).length >= 8, 'sentences preferred');
+  }
+  // a fixed level is filled from that level first
+  const l3 = L.chooseNewWords(words, p, { count: 20, focus: 3, rng: seeded(3) });
+  assert.ok(l3.every((w) => w.level === 3));
+  // too few at the level: the rest comes from the nearest levels
+  const few = words.filter((w) => w.level === 6).slice(3);
+  const pf = E.newProgress();
+  for (const w of few) pf.stats[w.id] = { box: 1, due: 0, correct: 1, wrong: 0, seen: 1, last: 0 };
+  const mix = L.chooseNewWords(words, pf, { count: 10, focus: 6, rng: seeded(4) });
+  assert.equal(mix.length, 10);
+  assert.equal(mix.filter((w) => w.level === 6).length, 3);
+  assert.ok(mix.filter((w) => w.level !== 6).every((w) => w.level === 5));
+  assert.deepEqual(L.chooseNewWords(words, p, { count: 5, focus: 'auto', rng: seeded(1) }).length, 5);
+  assert.equal(L.chooseNewWords([], p).length, 0);
+});
+test('nearestLevelWithWords / waitingAtLevel / targetLevel', () => {
+  assert.equal(L.nearestLevelWithWords([0, 0, 0, 5, 0, 2], 3), 4);
+  assert.equal(L.nearestLevelWithWords([0, 0, 0, 0, 0, 0], 3), null);
+  assert.equal(L.nearestLevelWithWords([4, 0, 0, 0, 0, 0], 1), null); // itself is excluded
+  assert.equal(L.targetLevel(5.8), 6);
+  assert.equal(L.targetLevel(3), 3.5);
+  const words = [lw('a', 2), lw('b', 3), lw('c', 4), lw('d', 5)];
+  const p = E.newProgress(); p.skill = 3;
+  assert.equal(L.waitingAtLevel(words, p), 2); // target 3.5: levels 3 and 4
+});
+test('applyKnown: box 3, due in 7 days, counts for the streak but not as an answer', () => {
+  const p = E.newProgress();
+  const now = Date.UTC(2026, 5, 10, 12);
+  L.applyKnown(p, { id: 'x' }, now);
+  const s = p.stats.x, today = E.dayIndex(new Date(now));
+  assert.equal(s.box, 3); assert.equal(s.due, today + 7);
+  assert.equal(p.totals.answered, 0); assert.equal(p.streak.count, 1);
+  assert.equal(E.summarize([{ id: 'x' }], p.stats, today).learned, 1);
+  p.stats.y = { box: 5, due: 0, correct: 4, wrong: 0, seen: 4, last: 0 };
+  assert.equal(L.knownStat(p.stats.y).box, 5); // never lowers a box
+});
+test('skillWeight scales the skill change; learning outcomes hold the box at 1 due tomorrow', () => {
+  const word = { id: 'w', level: 6 };
+  const a = E.newProgress(), b = E.newProgress(), c = E.newProgress();
+  E.applyAnswer(a, word, { correct: true });
+  E.applyAnswer(b, word, { correct: true, skillWeight: L.LEARN_SKILL_WEIGHT });
+  E.applyAnswer(c, word, { correct: false });
+  const full = a.skill - 3, light = b.skill - 3;
+  assert.ok(full > 0 && Math.abs(light - full * 0.3) < 1e-9);
+  const d = E.newProgress(), now = Date.UTC(2026, 5, 10, 12), today = E.dayIndex(new Date(now));
+  E.applyAnswer(d, word, { correct: false, holdBox: true, skillWeight: 0.3 }, now);
+  E.applyAnswer(d, word, { correct: true, holdBox: true, skillWeight: 0.3 }, now);
+  E.applyAnswer(d, word, { correct: true, holdBox: true, skillWeight: 0.3 }, now);
+  assert.equal(d.stats.w.box, 1); assert.equal(d.stats.w.due, today + 1);
+  assert.equal(d.stats.w.wrong, 1); assert.equal(d.totals.answered, 3);
+});
+test('pickMeaningDistractors: 3 words, none sharing a translation with the answer or each other', () => {
+  const words = builtInWords();
+  for (let s = 1; s <= 40; s++) {
+    const w = words[(s * 37) % words.length];
+    const ds = L.pickMeaningDistractors(w, words, { rng: seeded(s) });
+    assert.equal(ds.length, 3);
+    const seen = new Set(w.he.map(normalize));
+    for (const d of ds) {
+      assert.notEqual(d.id, w.id);
+      for (const x of d.he.map(normalize)) { assert.ok(!seen.has(x), `${w.en} / ${d.en} share ${x}`); }
+      d.he.forEach((x) => seen.add(normalize(x)));
+    }
+    assert.ok(ds.every((d) => Math.abs(d.level - w.level) <= 1), 'same level preferred');
+  }
+  const small = [lw('a', 3, ['x']), lw('b', 3, ['x']), lw('c', 3, ['y']), lw('d', 3, ['y', 'z'])];
+  const sm = L.pickMeaningDistractors(small[0], small).map((d) => d.id);
+  assert.ok(sm.length === 1 && ['c', 'd'].includes(sm[0])); // b shares x; c and d share y, so only one of them
+});
+test('englishAnswers: synonyms with the same Hebrew word are accepted', () => {
+  const a = lw('begin', 2, ['להתחיל']), b = lw('start', 1, ['להתחיל', 'התחלה']), c = lw('stop', 1, ['לעצור']);
+  assert.deepEqual(L.englishAnswers(a, [a, b, c]), ['begin', 'start']);
+});
+test('createPractice: round A then round B, every word right once in each', () => {
+  const ws = ['a', 'b', 'c', 'd', 'e'].map((x) => lw(x, 3));
+  const pr = L.createPractice(ws, { rng: seeded(5) });
+  const rounds = [];
+  while (!pr.done) { const c = pr.current(); rounds.push(c.round); pr.answer(true); }
+  assert.deepEqual(rounds, ['A', 'A', 'A', 'A', 'A', 'B', 'B', 'B', 'B', 'B']);
+  assert.equal(pr.current(), null);
+  for (const r of ['A', 'B']) assert.deepEqual(pr.history.filter((x) => x.round === r).map((x) => x.id).sort(), ['a', 'b', 'c', 'd', 'e']);
+  assert.equal(pr.doneItems, 10); assert.equal(pr.totalItems, 10);
+});
+test('createPractice: a wrong answer is re-queued (max 2 extra times), then let go', () => {
+  const ws = ['a', 'b', 'c', 'd', 'e'].map((x) => lw(x, 3));
+  const pr = L.createPractice(ws, { rng: seeded(2) });
+  const first = pr.current().word.id;
+  let r = pr.answer(false);
+  assert.equal(r.requeued, true);
+  // it comes back a few places later, flagged as a retry, within the same round
+  const order = [];
+  for (let i = 0; i < 4; i++) { const c = pr.current(); order.push(c.word.id + (c.retry ? '!' : '')); pr.answer(true); }
+  assert.ok(order.includes(first + '!'), order.join());
+  assert.equal(pr.round, 1);
+  // wrong 3 times in a row on the same word: 2 requeues, then let go and counted failed
+  const pr2 = L.createPractice([lw('z', 3)], { rng: seeded(1) });
+  assert.deepEqual(pr2.answer(false), { requeued: true, failed: false });
+  assert.equal(pr2.current().retry, true);
+  assert.deepEqual(pr2.answer(false), { requeued: true, failed: false });
+  assert.deepEqual(pr2.answer(false), { requeued: false, failed: true });
+  assert.ok(pr2.failedIds.has('z'));
+  assert.equal(pr2.current().round, 'B'); // moved on to round B
+  let guard = 0;
+  while (!pr2.done && guard++ < 20) pr2.answer(false);
+  assert.ok(pr2.done && guard <= 3, 'always terminates');
+  assert.equal(pr2.history.length, 6);
+});
+test('createPractice: empty list is done; learnSummary', () => {
+  const pr = L.createPractice([]);
+  assert.ok(pr.done); assert.equal(pr.current(), null);
+  assert.deepEqual(L.learnSummary({ history: [{ correct: true }, { correct: false }, { correct: true }, { correct: true }], studied: [1, 2], knownCount: 1 }),
+    { learned: 2, known: 1, answers: 4, right: 3, accuracy: 75 });
+  assert.equal(L.learnSummary({}).accuracy, 0);
+});
+test('learnOutcome: practised words end in box 1 due tomorrow, even after wrong answers; retries do not pile up', () => {
+  const now = Date.UTC(2026, 5, 10, 12), today = E.dayIndex(new Date(now));
+  const word = { id: 'w', level: 5 };
+  // wrong, wrong (retry), right (retry) in round A; wrong then right (retry) in round B
+  const p = E.newProgress();
+  E.applyAnswer(p, word, L.learnOutcome({ correct: false }), now);
+  const s1 = p.skill;
+  E.applyAnswer(p, word, L.learnOutcome({ correct: false }, { retry: true }), now);
+  assert.equal(p.skill, s1, 'a retry does not move the level');
+  E.applyAnswer(p, word, L.learnOutcome({ correct: true }, { retry: true }), now);
+  E.applyAnswer(p, word, L.learnOutcome({ correct: false }), now);
+  E.applyAnswer(p, word, L.learnOutcome({ correct: true }, { retry: true }), now);
+  assert.equal(p.stats.w.box, 1); assert.equal(p.stats.w.due, today + 1);
+  assert.equal(p.stats.w.wrong, 2, 'at most one mistake per round'); assert.equal(p.stats.w.seen, 5);
+  assert.equal(p.totals.answered, 5); assert.equal(p.totals.correct, 2);
+  assert.ok(Number.isFinite(p.skill) && p.skill >= 1 && p.skill <= 6);
+  // a word let go after failing: still box 1, due tomorrow (not today)
+  const q = E.newProgress();
+  for (let i = 0; i < 3; i++) E.applyAnswer(q, word, L.learnOutcome({ correct: false }, { retry: i > 0 }), now);
+  assert.equal(q.stats.w.box, 1); assert.equal(q.stats.w.due, today + 1); assert.equal(q.stats.w.wrong, 1);
+  assert.equal(E.summarize([word], q.stats, today).due, 0);
+  // normal games are unchanged: a wrong answer is due today and always counted
+  const g = E.newProgress();
+  E.applyAnswer(g, word, { correct: false }, now); E.applyAnswer(g, word, { correct: false }, now);
+  assert.equal(g.stats.w.due, today); assert.equal(g.stats.w.wrong, 2);
+  // the skill estimate is never pushed out of range by many learning answers
+  const r = E.newProgress(); r.skill = 1;
+  for (let i = 0; i < 50; i++) E.applyAnswer(r, { id: 'x' + i, level: 6 }, L.learnOutcome({ correct: false }), now);
+  assert.equal(r.skill, 1);
+  r.skill = 6;
+  for (let i = 0; i < 50; i++) E.applyAnswer(r, { id: 'y' + i, level: 1 }, L.learnOutcome({ correct: true }), now);
+  assert.equal(r.skill, 6);
+});
+test('learning moves the level only lightly: no change from recognition, capped per session', () => {
+  const now = Date.UTC(2026, 5, 10, 12);
+  const p = E.newProgress(); p.skill = 3.3;
+  E.applyAnswer(p, { id: 'r', level: 6 }, L.learnOutcome({ correct: true, credit: 0.8 }, { recognition: true }), now);
+  assert.equal(p.skill, 3.3);
+  const start = p.skill;
+  for (let i = 0; i < 10; i++) { E.applyAnswer(p, { id: 'w' + i, level: 6 }, L.learnOutcome({ correct: true }), now); p.skill = L.capSkill(p.skill, start); }
+  assert.ok(Math.abs(p.skill - (start + L.LEARN_SKILL_CAP)) < 1e-9, String(p.skill));
+  assert.equal(L.capSkill(0.5, 1.1), 1); assert.equal(L.capSkill(6.4, 5.9), 6); assert.equal(L.capSkill(3.05, 3), 3.05);
+});
+test('unmarkKnown: undo "I already know this" restores the previous state (unseen again)', () => {
+  const p = E.newProgress();
+  const w = { id: 'k', level: 3 };
+  L.applyKnown(p, w);
+  assert.equal(L.isUnseen(p, w), false);
+  L.unmarkKnown(p, w.id, undefined);
+  assert.equal(L.isUnseen(p, w), true); assert.equal(p.stats.k, undefined);
+  const prev = { box: 0, due: 5, correct: 0, wrong: 0, seen: 0, last: null };
+  p.stats.k = { ...prev };
+  L.applyKnown(p, w);
+  L.unmarkKnown(p, w.id, prev);
+  assert.deepEqual(p.stats.k, prev);
+});
+test('pickMeaningDistractors: near-identical translations ("לטפל" / "לטפל ב", "x (note)") are never both offered', () => {
+  const handle = lw('handle', 4, ['לטפל', 'ידית']), dealWith = lw('deal with', 4, ['לטפל ב', 'להתמודד עם']);
+  const invoke = lw('invoke', 6, ['להפעיל']), exert = lw('exert', 6, ['להפעיל (מאמץ)']);
+  const other = ['a', 'b', 'c', 'd'].map((x) => lw(x, 4, [x + 'ש']));
+  for (let s = 1; s <= 20; s++) {
+    const all = [handle, dealWith, invoke, exert, ...other];
+    assert.ok(!L.pickMeaningDistractors(handle, all, { rng: seeded(s) }).some((d) => d.id === 'deal with'));
+    assert.ok(!L.pickMeaningDistractors(dealWith, all, { rng: seeded(s) }).some((d) => d.id === 'handle'));
+    assert.ok(!L.pickMeaningDistractors(invoke, all, { rng: seeded(s) }).some((d) => d.id === 'exert'));
+  }
+  const words = builtInWords();
+  const byEn = (e) => words.find((w) => w.en === e);
+  for (const [a, b] of [['handle', 'deal with'], ['get along', 'manage'], ['invoke', 'exert']]) {
+    if (!byEn(a) || !byEn(b)) continue;
+    for (let s = 1; s <= 30; s++) assert.ok(!L.pickMeaningDistractors(byEn(a), words, { rng: seeded(s) }).some((d) => d.en === b), a + ' / ' + b);
+  }
+});
+test('round B accepts "to " before a verb and typos via check.js; createPractice handles 1 word and all-known', () => {
+  const w = lw('abandon', 4, ['לנטוש']);
+  const ans = L.englishAnswers(w, [w]);
+  assert.equal(checkAnswer('to abandon', ans, 'en').result, 'correct');
+  assert.equal(checkAnswer('  Abandon ', ans, 'en').result, 'correct');
+  assert.equal(checkAnswer('abandn', ans, 'en').result, 'almost');
+  assert.equal(normalize('לָנְטוֹשׁ'), normalize('לנטוש'));
+  const one = L.createPractice([w], { rng: seeded(3) });
+  const seen = [];
+  while (!one.done) { seen.push(one.current().round); one.answer(true); }
+  assert.deepEqual(seen, ['A', 'B']);
+  assert.equal(L.createPractice([]).current(), null);
+  // worst case: every answer wrong -> at most 3 tries per word per round, then the session ends
+  const ws = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'].map((x) => lw(x, 3));
+  const pr = L.createPractice(ws, { rng: seeded(9) });
+  let n = 0;
+  while (!pr.done && n < 1000) { pr.answer(false); n++; }
+  assert.equal(n, 10 * 3 * 2); assert.equal(pr.failedIds.size, 10);
+});
+test('state: learnCount / learnLevel settings are validated', () => {
+  assert.equal(normalizeState({}).settings.learnCount, 10);
+  assert.equal(normalizeState({}).settings.learnLevel, 'auto');
+  const s = normalizeState({ settings: { learnCount: 15, learnLevel: 4 } }).settings;
+  assert.equal(s.learnCount, 15); assert.equal(s.learnLevel, 4);
+  const bad = normalizeState({ settings: { learnCount: 7, learnLevel: 9 } }).settings;
+  assert.equal(bad.learnCount, 10); assert.equal(bad.learnLevel, 'auto');
 });
 
 console.log('project');

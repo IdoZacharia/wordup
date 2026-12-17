@@ -68,7 +68,13 @@ export function updateSkill(skill, level, correct, credit = 1) {
 // ---------------------------------------------------------------- Leitner boxes
 
 /** Returns an updated copy of the stat after an answer. */
-export function updateStat(stat, correct, { hintTier = 0, holdBox = false } = {}, today = dayIndex(), now = Date.now()) {
+/**
+ * opts.learning: the word is being taught right now (Learn new words): a wrong answer still resets to box 1, but it is
+ *   due tomorrow, not today (it was just practised and shown again in the same session).
+ * opts.countWrong (default true): false = a wrong answer does not add to `wrong` (learning-mode retries, so a word missed
+ *   twice while it was being taught does not top the "difficult words" list).
+ */
+export function updateStat(stat, correct, { hintTier = 0, holdBox = false, learning = false, countWrong = true } = {}, today = dayIndex(), now = Date.now()) {
   const s = { ...(stat || newStat(today)) };
   s.seen += 1;
   s.last = now;
@@ -78,9 +84,9 @@ export function updateStat(stat, correct, { hintTier = 0, holdBox = false } = {}
     s.box = hintTier >= 1 || holdBox ? Math.max(1, s.box) : Math.min(MAX_BOX, s.box + 1);
     s.due = today + INTERVALS[s.box];
   } else {
-    s.wrong += 1;
+    if (countWrong) s.wrong += 1;
     s.box = 1;
-    s.due = today; // needs another look today
+    s.due = learning ? today + INTERVALS[1] : today; // needs another look today (learning: tomorrow)
   }
   return s;
 }
@@ -103,7 +109,8 @@ export function currentStreak(streak, today = dayIndex()) {
 /**
  * Apply one answer to progress (mutates it).
  * outcome = { correct, almost?, hintTier?, typedLang?, credit?, holdBox? (correct, but the Leitner box does not advance),
- *             skillUpdate? (default true) }
+ *             skillUpdate? (default true), skillWeight? (0..1, default 1: scales the skill change),
+ *             learning? (wrong -> due tomorrow, see updateStat), countWrong? (default true) }
  */
 export function applyAnswer(progress, word, outcome, now = Date.now()) {
   const today = dayIndex(new Date(now));
@@ -111,9 +118,11 @@ export function applyAnswer(progress, word, outcome, now = Date.now()) {
   const wasNew = !prev || prev.box < 1;
   const skillBefore = progress.skill;
   const hintTier = outcome.hintTier || 0;
-  progress.stats[word.id] = updateStat(prev, outcome.correct, { hintTier, holdBox: !!outcome.holdBox }, today, now);
+  progress.stats[word.id] = updateStat(prev, outcome.correct, { hintTier, holdBox: !!outcome.holdBox, learning: !!outcome.learning, countWrong: outcome.countWrong !== false }, today, now);
   if (outcome.skillUpdate !== false) {
-    progress.skill = updateSkill(skillBefore, word.level, outcome.correct, creditFor(outcome));
+    const next = updateSkill(skillBefore, word.level, outcome.correct, creditFor(outcome));
+    const weight = clamp(outcome.skillWeight ?? 1, 0, 1); // learning mode: the user has never seen the word, so it says little about his level
+    progress.skill = weight === 1 ? next : skillBefore + (next - skillBefore) * weight;
   }
   progress.streak = touchStreak(progress.streak, today);
   progress.totals.answered += 1;

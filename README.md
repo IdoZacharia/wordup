@@ -14,7 +14,7 @@ then open <http://localhost:8080>. (Or `node` / `npx serve` / any other server; 
 
 Service worker / install-to-home-screen need `https://` or `http://localhost`. To try it on a phone, publish the folder to any static host (GitHub Pages, Netlify, ...). Paths are all relative, so sub-folders work.
 
-**Tests:** `node tests/run.mjs` (Node 22, no dependencies) - covers answer checking, the level/Leitner engine, word parsing, storage, sentence blanking + sentence data validity, match-board building, and that `sw.js` lists every file.
+**Tests:** `node tests/run.mjs` (Node 22, no dependencies) - covers answer checking, the level/Leitner engine, word parsing, storage, sentence blanking + sentence data validity, match-board building, the learn-new-words logic, and that `sw.js` lists every file.
 
 ## Features
 
@@ -22,6 +22,7 @@ Service worker / install-to-home-screen need `https://` or `http://localhost`. T
 - Placement test (12 adaptive words) -> skill estimate 1-6 (A1..C2), updated after every answer (Elo-like; hints and typos reduce the gain).
 - Spaced repetition: Leitner boxes 1-5 (intervals 0/1/3/7/14/30 days; wrong answer -> box 1), mixed with new words around your level.
 - Hints: related words (tier 1) and first letter + letter count (tier 2). Highlighted for words above your level, available always, and they reduce the credit.
+- **Learn new words** (`#/learn`, card at the top of Home; `js/screens/learn.js`, pure logic in `js/learn.js`): for words you have never seen (no stats / box 0). Setup: 5/10/15/20 words (remembered in settings) and a level focus (Auto = around your level, slightly above; or level 1-6 with the number of unseen words per level; words with example sentences are preferred). Study: one card per word (English + speaker, Hebrew, related words, example sentence with the word highlighted; Next/Back buttons and arrow keys; "I already know this" puts the word in box 3 and skips its practice; going back to that card shows an Undo button, and on the last card it does not jump straight into practice). Practice: round A = pick the Hebrew meaning from 4 choices (distractors never share a translation, also not loosely: "לטפל" / "לטפל ב", notes in parentheses ignored), round B = type the English word (related-words hint allowed, a typo counts as almost). A wrong answer re-queues the word (at most 2 extra times, shown with its card details); the round ends when every word was answered right once. Learning answers go through `learnOutcome()`: `holdBox` + `learning` (a practised new word ends in box 1, due tomorrow, even after a wrong answer) and `skillWeight: 0.3` (the level estimate moves only 30% as much); round A (recognition, seconds after the card) and retries do not move the level at all, and one session can move it at most `LEARN_SKILL_CAP` (0.2); a retry and does not add another mistake to the word (so new words do not flood "Difficult words"). Every answer is saved as it is given, so leaving or reloading mid-session keeps what was answered and nothing is counted twice; the session itself restarts at the setup screen. "Play games" on the summary opens Home scrolled to the games list (`#/games`). Ends with a summary (words learned, accuracy, word list). Home shows how many unseen words wait near your level.
 - Games: Translate, Listen & Type (speechSynthesis), Hangman, Match pairs, Word in context. Rounds of 10 questions with a summary.
   - **Match pairs** (`js/games/match.js`): 2 boards per round, 6 English + 6 Hebrew tiles each; tap a word then its translation. Wrong pairs shake and cost points, a timer counts up (speed bonus). A word matched with no mistake counts as correct for the engine, a word involved in a wrong pairing counts as wrong.
   - **Word in context** (`js/games/context.js`): fill-in-the-blank on an example sentence; pick from 4 same-level words or type it (Settings > mode: choices / typing / mixed). Sentences live in `js/data/sentences.js`; words without a sentence are skipped. Custom words can have an optional example sentence (must contain the word exactly).
@@ -41,7 +42,8 @@ js/words.js            word model + pipe-format parser
 js/sentences.js        sentence helpers: find / blank / highlight the target word (pure, tested)
 js/state.js, storage.js   persistence (storage backend injectable)
 js/i18n.js, ui.js, tts.js
-js/screens/*.js        home, mywords, progress, settings, placement, backup
+js/learn.js            'Learn new words' logic: word choice, practice queue + requeue rule (pure, tested)
+js/screens/*.js        home, mywords, progress, settings, placement, backup, learn
 js/games/*.js          index.js (registry), session.js (round runner), hint.js, common.js + the games
 js/data/words.js       built-in word list (RAW_WORDS)
 js/data/sentences.js   example sentences: english word -> 1-2 sentences (SENTENCES)

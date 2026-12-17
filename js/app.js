@@ -11,6 +11,7 @@ import { mywordsScreen } from './screens/mywords.js';
 import { progressScreen } from './screens/progress.js';
 import { settingsScreen } from './screens/settings.js';
 import { placementScreen } from './screens/placement.js';
+import { learnScreen } from './screens/learn.js';
 
 const app = document.getElementById('app');
 let cleanup = null;
@@ -57,6 +58,8 @@ function render() {
       case 'progress': progressScreen(app, ctx); break;
       case 'settings': settingsScreen(app, ctx); break;
       case 'placement': cleanup = placementScreen(app, ctx); break;
+      case 'learn': cleanup = learnScreen(app, ctx); break;
+      case 'games': homeScreen(app, ctx, { scrollTo: 'games' }); break; // home, scrolled to the games list
       case 'game': {
         const g = getGame(arg);
         if (g) { cleanup = g.start(app, ctx) || null; break; }

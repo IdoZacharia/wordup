@@ -8,7 +8,7 @@ const storage = browserStorage();
 
 const defaults = () => ({
   v: 1,
-  settings: { lang: 'he', direction: 'mixed', tts: true, contextMode: 'mixed' },
+  settings: { lang: 'he', direction: 'mixed', tts: true, contextMode: 'mixed', learnCount: 10, learnLevel: 'auto' },
   progress: newProgress(),
   custom: [],
 });
@@ -42,7 +42,9 @@ export function normalizeState(raw) {
   d.settings.direction = ['en-he', 'he-en', 'mixed'].includes(st.direction) ? st.direction : 'mixed';
   d.settings.tts = st.tts !== false;
   d.settings.contextMode = ['choice', 'type', 'mixed'].includes(st.contextMode) ? st.contextMode : 'mixed';
-  const p = s.progress && typeof s.progress === 'object' ? s.progress : {};
+  d.settings.learnCount = [5, 10, 15, 20].includes(st.learnCount) ? st.learnCount : 10;
+  d.settings.learnLevel = Number.isInteger(st.learnLevel) && st.learnLevel >= 1 && st.learnLevel <= 6 ? st.learnLevel : 'auto';
+  const p = s.progress &&typeof s.progress === 'object' ? s.progress : {};
   if (typeof p.skill === 'number' && p.skill >= 1 && p.skill <= 6) d.progress.skill = p.skill;
   d.progress.placed = !!p.placed;
   d.progress.stats = cleanStats(p.stats);

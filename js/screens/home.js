@@ -3,13 +3,15 @@ import { h, clear } from '../ui.js';
 import { t, pick, getLang } from '../i18n.js';
 import { GAMES } from '../games/index.js';
 import { levelLabel, round1, summarize, currentStreak, dayIndex } from '../engine.js';
+import { unseenWords, waitingAtLevel } from '../learn.js';
 
-export function homeScreen(container, ctx) {
+export function homeScreen(container, ctx, { scrollTo = null } = {}) {
   const p = ctx.state.progress;
   const today = dayIndex();
   const sum = summarize(ctx.words, p.stats, today);
   const streak = currentStreak(p.streak, today);
   const pct = Math.round(((p.skill - 1) / 5) * 100);
+  const waiting = waitingAtLevel(ctx.words, p);
 
   const stat = (icon, value, label) =>
     h('div', { class: 'stat' }, h('div', { class: 'stat-icon', 'aria-hidden': 'true' }, icon), h('div', { class: 'stat-val' }, String(value)), h('div', { class: 'stat-label' }, label));
@@ -22,6 +24,11 @@ export function homeScreen(container, ctx) {
   clear(container).append(
     h('div', { class: 'screen home' },
       h('header', { class: 'home-head' }, h('h1', { class: 'brand' }, 'WordUp'), langBtn),
+      h('button', { class: 'card learn-hero', type: 'button', onclick: () => ctx.go('/learn') },
+        h('span', { class: 'learn-hero-icon', 'aria-hidden': 'true' }, '🌱'),
+        h('span', { class: 'game-text' },
+          h('strong', null, t('learnTitle')),
+          h('span', { class: 'learn-hero-sub' }, waiting ? t('learnCardWaiting', { n: waiting }) : (unseenWords(ctx.words, p).length ? t('learnCardNone') : t('learnNoneAtAll'))))),
       h('section', { class: 'card level-card' },
         h('div', { class: 'level-main' },
           h('div', { class: 'cefr', dir: 'ltr' }, levelLabel(p.skill)),
@@ -34,7 +41,7 @@ export function homeScreen(container, ctx) {
       p.placed ? null : h('section', { class: 'card banner' },
         h('div', null, h('strong', null, t('placementTitle')), h('div', { class: 'muted' }, t('placementDesc'))),
         h('button', { class: 'btn primary', type: 'button', onclick: () => ctx.go('/placement') }, t('placementStart'))),
-      h('h2', { class: 'section-title' }, t('games')),
+      h('h2', { class: 'section-title', id: 'games' }, t('games')),
       h('section', { class: 'game-cards' }, GAMES.map((g) =>
         h('button', { class: 'card game-card', type: 'button', onclick: () => ctx.go('/game/' + g.id) },
           h('span', { class: 'game-icon', 'aria-hidden': 'true' }, g.icon),
@@ -43,6 +50,7 @@ export function homeScreen(container, ctx) {
         navBtn('\uD83D\uDCDD', t('myWords'), () => ctx.go('/words')),
         navBtn('\uD83D\uDCCA', t('progress'), () => ctx.go('/progress')),
         navBtn('\u2699\uFE0F', t('settings'), () => ctx.go('/settings')))));
+  if (scrollTo === 'games') container.querySelector('#games')?.scrollIntoView({ block: 'start' });
 }
 
 const navBtn = (icon, label, onclick) =>
